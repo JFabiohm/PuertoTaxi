@@ -43,7 +43,7 @@
       setDoc
     } = await import("https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js");
     const firebaseConfig = {
-      apiKey: "AIzaSyDXGnh9P68_I2Z1VXVXWGSwTQJoYZ1VyfA",
+      apiKey: "REEMPLAZAR_API_KEY_FIREBASE",
       authDomain: "taxi-click-puntarenas.firebaseapp.com",
       projectId: "taxi-click-puntarenas",
       storageBucket: "taxi-click-puntarenas.firebasestorage.app",

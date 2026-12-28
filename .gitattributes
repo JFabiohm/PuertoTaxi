@@ -61,3 +61,6 @@
 #*.PDF   diff=astextplain
 #*.rtf   diff=astextplain
 #*.RTF   diff=astextplain
+
+# Scripts de despliegue en LF (evita CRLF en bash/Python)
+*.sh text eol=lf

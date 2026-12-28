@@ -123,15 +123,49 @@ export default function DriverPanel({ user, execute, section, loading }) {
   useEffect(() => {
     if (status !== 'Available' || !navigator.geolocation) return undefined
 
+    // Throttle: watchPosition puede disparar varias veces por segundo; enviamos
+    // como máximo una actualización cada 12 s (la primera apenas llega el GPS)
+    // y al final enviamos la última posición conocida.
+    const MIN_SEND_INTERVAL_MS = 12000
+    let lastSentAt = 0
+    let pendingTimer = null
+    let pendingCoords = null
+
+    function sendPending() {
+      pendingTimer = null
+      if (!pendingCoords) return
+      const coords = pendingCoords
+      pendingCoords = null
+      lastSentAt = Date.now()
+      api.updateDriverLocation(coords.latitude, coords.longitude).catch(() => undefined)
+    }
+
     const watchId = navigator.geolocation.watchPosition(
       (position) => {
-        api.updateDriverLocation(position.coords.latitude, position.coords.longitude).catch(() => undefined)
+        pendingCoords = {
+          latitude: position.coords.latitude,
+          longitude: position.coords.longitude,
+        }
+
+        const elapsed = Date.now() - lastSentAt
+        if (lastSentAt === 0 || elapsed >= MIN_SEND_INTERVAL_MS) {
+          if (pendingTimer) {
+            clearTimeout(pendingTimer)
+            pendingTimer = null
+          }
+          sendPending()
+        } else if (!pendingTimer) {
+          pendingTimer = setTimeout(sendPending, MIN_SEND_INTERVAL_MS - elapsed)
+        }
       },
       () => undefined,
       { enableHighAccuracy: true, maximumAge: 10000, timeout: 10000 },
     )
 
-    return () => navigator.geolocation.clearWatch(watchId)
+    return () => {
+      navigator.geolocation.clearWatch(watchId)
+      if (pendingTimer) clearTimeout(pendingTimer)
+    }
   }, [status])
 
   async function updateStatus(nextStatus) {

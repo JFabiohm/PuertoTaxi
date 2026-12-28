@@ -67,6 +67,13 @@ public class HardeningTests(ApiFactory factory) : IntegrationTestBase(factory)
     }
 
     [Fact]
+    public async Task Wwwroot_heredado_no_se_sirve_fuera_de_Development()
+    {
+        Assert.Equal(HttpStatusCode.NotFound, (await Anon.GetAsync("/app.js")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await Anon.GetAsync("/")).StatusCode);
+    }
+
+    [Fact]
     public async Task CORS_bloquea_origenes_desconocidos()
     {
         var request = new HttpRequestMessage(HttpMethod.Get, "/health");

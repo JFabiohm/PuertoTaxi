@@ -371,3 +371,7 @@ FodyWeavers.xsd
 # Archivos de netrc temporales usados por los scripts de subida
 .netrc
 *.netrc
+
+# IDE y variables locales
+.idea/
+.env.*.local

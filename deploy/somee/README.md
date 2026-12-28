@@ -8,10 +8,11 @@ base de datos MS SQL hospedada allí.
 **Nada se sube a producción sin pasar antes `./check.sh`.** Ese script:
 
 1. compila la solución;
-2. corre los 59 tests de integración (usa `TEST_DB_TEMPLATE` de `.env` para
-   apuntar al SQL de Docker en Linux, donde no existe LocalDB);
+2. corre los tests de integración (usa `TEST_DB_TEMPLATE` de `.env` para
+   apuntar al SQL local de pruebas en Linux, donde no existe LocalDB);
 3. genera `frontend/dist`;
-4. comprueba que la API y el frontend local respondan.
+4. valida placeholders de `.env`, `OTP_TEST_MODE=false` y paquetes NuGet vulnerables;
+5. comprueba que la API y el frontend local respondan.
 
 `all.sh` ya llama a `check.sh` automáticamente antes de publicar. Si algo falla,
 se detiene y no se sube nada.
@@ -82,7 +83,11 @@ El script:
   con prefijo no sobrescribe el valor de `appsettings.json`;
 - inyecta `App__RequireHttps=false` si `SOMEE_HTTPS=false` para que la API no
   redirija a un SSL que el site no tiene;
-- activa `ASPNETCORE_FORWARDEDHEADERS_ENABLED=true`;
+- deja `Proxy__Enabled=false` por defecto (no se confía en cabeceras
+  `X-Forwarded-*`); solo se activa con `PROXY_ENABLED=true` y
+  `PROXY_KNOWN_PROXIES` con las IPs verificadas del proxy;
+- inyecta la plantilla de emergencias (`WhatsApp__EmergencyTemplateName` /
+  `Language`, defaults `puertotaxi_emergencia` / `es`);
 - activa `<webSocket enabled="true" />` solo si pusiste
   `SOMEE_ENABLE_WEBSOCKET=true`.
 
@@ -98,9 +103,13 @@ Rellena `SOMEE_FTP_HOST`, `SOMEE_FTP_USER`, `SOMEE_FTP_PASSWORD` (y ajusta
 ```
 
 El script usa un `netrc` temporal con permisos `600` y lo borra al terminar.
-Antes de subir crea `app_offline.htm` (IIS bloquea los DLL mientras la app está
-activa), limpia la carpeta remota si `SOMEE_FTP_CLEAN=true` y al final borra
-`app_offline.htm` para reactivar la app. `web.config` se sube el último.
+Con `SOMEE_FTP_TLS=true` todo el proceso (curl y los bloques Python) usa FTPS
+real (`--ssl-reqd`, `FTP_TLS` + `prot_p()`). Antes de subir crea
+`app_offline.htm` (IIS bloquea los DLL mientras la app está activa), limpia la
+carpeta remota si `SOMEE_FTP_CLEAN=true` y al final borra `app_offline.htm` para
+reactivar la app. Si algo falla, un `trap` intenta borrar el archivo remoto y
+sale con error claro si no logra dejar el sitio en línea. `web.config` se sube
+el último.
 
 ### Opción B: File Manager del panel
 
@@ -127,20 +136,24 @@ no se rotan y el plan free tiene poco espacio.
 
 ## 6. Frontend
 
-`./deploy-frontend.sh` escribe `frontend/.env` y genera `frontend/dist`.
-
-Como el site de Somee no tiene SSL y Netlify sí, `VITE_API_URL` apunta al
-propio origen de Netlify y `frontend/public/_redirects` proxya las peticiones:
+`./deploy-frontend.sh` pasa `VITE_API_URL` por el entorno del proceso (sin
+sobrescribir `frontend/.env.production` versionado) y genera `frontend/dist`.
+Si `VITE_API_URL` apunta a un host distinto de `SOMEE_HOST` (el caso de Netlify),
+genera `dist/_redirects` con el proxy hacia Somee; si apunta directo a la API,
+lo omite.
 
 ```
-/api/*   http://TaxisPuntarenas.somee.com/api/:splat   200
-/hubs/*  http://TaxisPuntarenas.somee.com/hubs/:splat  200
+/api/*        http://<SOMEE_HOST>/api/:splat      200
+/hubs/*       http://<SOMEE_HOST>/hubs/:splat     200
+/health       http://<SOMEE_HOST>/health          200
+/health/ready http://<SOMEE_HOST>/health/ready    200
 ```
 
-Así el navegador solo habla HTTPS y no hay *mixed content*. Arrastra
-`frontend/dist` a Netlify (o usa su integración con Git). Si más adelante
-activas SSL en Somee, puedes poner `VITE_API_URL=https://TaxisPuntarenas.somee.com`
-y quitar `_redirects`.
+Así el navegador solo habla HTTPS y no hay *mixed content*. Para publicar
+puedes usar `netlify deploy --prod --dir=frontend/dist` a mano (el script lo
+imprime) o poner `NETLIFY_DEPLOY=true` en `.env` para que lo ejecute, o dejar
+que Netlify construya desde Git. Si más adelante activas SSL en Somee, apunta
+`VITE_API_URL` a `https://<SOMEE_HOST>` y quita `_redirects`.
 
 ## Notas
 

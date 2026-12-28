@@ -68,6 +68,19 @@ jobs:
       - name: Restaurar paquetes NuGet
         run: dotnet restore PuertoTaxi.slnx
 
+      - name: Revisar paquetes NuGet vulnerables
+        run: |
+          if ! salida="$(DOTNET_CLI_UI_LANGUAGE=en dotnet list PuertoTaxi.slnx package --vulnerable --include-transitive 2>&1)"; then
+            printf '%s\n' "$salida"
+            echo "::error::No se pudo ejecutar la revisión de paquetes NuGet vulnerables"
+            exit 1
+          fi
+          printf '%s\n' "$salida"
+          if printf '%s\n' "$salida" | grep -qi "has the following vulnerable packages"; then
+            echo "::error::Se encontraron paquetes NuGet con vulnerabilidades conocidas"
+            exit 1
+          fi
+
       - name: Compilar solución (Release)
         run: dotnet build PuertoTaxi.slnx --configuration Release --no-restore --nologo
 
@@ -117,3 +130,44 @@ jobs:
 
       - name: Compilar frontend para producción
         run: npm run build
+
+  seguridad:
+    name: Seguridad (secretos y scripts)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Checkout del código
+        uses: actions/checkout@v4
+
+      - name: Validar sintaxis de scripts de despliegue
+        run: |
+          set -euo pipefail
+          for script in deploy/somee/*.sh; do
+            bash -n "$script"
+            echo "bash -n OK: $script"
+          done
+
+      - name: Compilar bloques Python embebidos en scripts
+        run: |
+          python3 - <<'PY'
+          import glob
+          import re
+
+          for ruta in sorted(glob.glob("deploy/somee/*.sh")):
+              texto = open(ruta, encoding="utf-8").read()
+              bloques = re.findall(r"<<'PY'\n(.*?)\nPY\n", texto, flags=re.S)
+              for i, bloque in enumerate(bloques, 1):
+                  compile(bloque, f"{ruta}#python{i}", "exec")
+              print(f"{ruta}: {len(bloques)} bloque(s) Python OK")
+          PY
+
+      - name: Escanear secretos con git grep
+        run: |
+          set -euo pipefail
+          patrones='AIza[0-9A-Za-z_-]{35}|-----BEGIN (RSA |EC |OPENSSH )?PRIVATE KEY-----|ghp_[0-9A-Za-z]{36}|github_pat_[0-9A-Za-z_]{20,}|AKIA[0-9A-Z]{16}|xox[baprs]-[0-9A-Za-z-]{10,}'
+          if git grep -nE "$patrones" -- . ':!.github/workflows/ci.yml'; then
+            echo "::error::Posibles secretos encontrados en el repositorio"
+            exit 1
+          fi
+          echo "Sin secretos detectados."

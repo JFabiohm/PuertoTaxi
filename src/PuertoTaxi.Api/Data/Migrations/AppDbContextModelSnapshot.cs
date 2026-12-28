@@ -259,6 +259,8 @@ namespace PuertoTaxi.Api.Data.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("CreatedAtUtc");
+
                     b.HasIndex("Phone", "CreatedAtUtc");
 
                     b.ToTable("OtpCodes", (string)null);
@@ -307,6 +309,10 @@ namespace PuertoTaxi.Api.Data.Migrations
                         .HasColumnType("uniqueidentifier");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("ExpiresAtUtc");
+
+                    b.HasIndex("RevokedAtUtc");
 
                     b.HasIndex("TokenHash")
                         .IsUnique();
@@ -399,6 +405,8 @@ namespace PuertoTaxi.Api.Data.Migrations
 
                     b.HasIndex("Status", "CreatedAtUtc");
 
+                    b.HasIndex("Status", "ExpiresAtUtc");
+
                     b.ToTable("Trips", (string)null);
                 });
 
@@ -431,6 +439,8 @@ namespace PuertoTaxi.Api.Data.Migrations
                         .HasColumnType("uniqueidentifier");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("CreatedAtUtc");
 
                     b.HasIndex("TripId", "CreatedAtUtc");
 

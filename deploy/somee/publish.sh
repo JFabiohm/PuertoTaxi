@@ -128,8 +128,6 @@ else:
 
 variables = [
     ("ASPNETCORE_ENVIRONMENT", "Production"),
-    # Somee termina TLS en su proxy: sin esto UseHttpsRedirection entra en bucle.
-    ("ASPNETCORE_FORWARDEDHEADERS_ENABLED", "true"),
     ("ASPNETCORE_ALLOWEDHOSTS", val("SOMEE_ALLOWED_HOSTS")),
     # .NET 10 lee AllowedHosts desde la configuración de la app, no desde el prefijo ASPNETCORE_.
     ("AllowedHosts", val("SOMEE_ALLOWED_HOSTS")),
@@ -141,6 +139,10 @@ variables = [
     ("Seed__DemoData", "false"),
     ("App__AllowedOrigins", val("FRONTEND_ORIGINS")),
     ("App__RequireHttps", "true" if truthy("SOMEE_HTTPS") else "false"),
+    # Proxy reverso: desactivado por defecto (no se confía en X-Forwarded-*).
+    # Solo se activa si PROXY_ENABLED=true y PROXY_KNOWN_PROXIES tiene las IPs.
+    ("Proxy__Enabled", "true" if truthy("PROXY_ENABLED") else "false"),
+    ("Proxy__ForwardLimit", val("PROXY_FORWARD_LIMIT", "1") or "1"),
     # Seguridad: en producción SIEMPRE false (el modo prueba está prohibido).
     ("Otp__TestMode", "false"),
 ]
@@ -160,6 +162,20 @@ for source, target in (
 ):
     if val(source):
         variables.append((target, val(source)))
+
+# Plantilla de emergencias (Lote 4): defaults si no se configuran en .env.
+for source, target, default in (
+    ("WHATSAPP_EMERGENCY_TEMPLATE_NAME", "WhatsApp__EmergencyTemplateName", "puertotaxi_emergencia"),
+    ("WHATSAPP_EMERGENCY_TEMPLATE_LANGUAGE", "WhatsApp__EmergencyTemplateLanguage", "es"),
+):
+    variables.append((target, val(source).strip() or default))
+
+# Proxy: KnownProxies se emite como arreglo indexado de configuración .NET.
+proxy_known = [p.strip() for p in val("PROXY_KNOWN_PROXIES").split(",") if p.strip()]
+if truthy("PROXY_ENABLED") and not proxy_known:
+    raise SystemExit("PROXY_ENABLED=true requiere PROXY_KNOWN_PROXIES con las IPs del proxy.")
+for index, proxy in enumerate(proxy_known):
+    variables.append((f"Proxy__KnownProxies__{index}", proxy))
 
 for name, value in variables:
     ET.SubElement(envs, "environmentVariable", {"name": name, "value": value})

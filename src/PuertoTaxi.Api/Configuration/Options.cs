@@ -76,7 +76,7 @@ public sealed class AppOptions
     public const string SectionName = "App";
 
     /// <summary>Segundos que un viaje queda en la bolsa de pendientes antes de expirar.</summary>
-    public int PendingTripSeconds { get; set; } = 15;
+    public int PendingTripSeconds { get; set; } = 600;
 
     /// <summary>Orígenes permitidos para CORS (separados por coma).</summary>
     public string AllowedOrigins { get; set; } = "";
@@ -97,8 +97,22 @@ public sealed class ProxyOptions
 {
     public const string SectionName = "Proxy";
 
+    /// <summary>
+    /// Si es true, la API confía en X-Forwarded-For/X-Forwarded-Proto solo
+    /// cuando la conexión viene de una IP listada en KnownProxies. Por defecto
+    /// false: no se confía en cabeceras de proxy enviadas por el cliente.
+    /// </summary>
     public bool Enabled { get; set; }
+
+    /// <summary>IPs (IPv4 o IPv6) de los proxies confiables, una por elemento.</summary>
     public string[] KnownProxies { get; set; } = [];
+
+    /// <summary>
+    /// Número máximo de saltos de proxy que se procesan en las cabeceras
+    /// reenviadas. Un valor bajo (p. ej. 1) evita que un cliente falsifique
+    /// la IP añadiendo cabeceras extra.
+    /// </summary>
+    public int ForwardLimit { get; set; } = 1;
 }
 
 public sealed class WhatsAppOptions

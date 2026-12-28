@@ -1,27 +1,22 @@
 @PuertoTaxi.Api_HostAddress = http://localhost:5218
 
-GET {{PuertoTaxi.Api_HostAddress}}/weatherforecast/
+### Liveness (no consulta SQL)
+GET {{PuertoTaxi.Api_HostAddress}}/health
 Accept: application/json
 
-###
-// Import the functions you need from the SDKs you need
-import { initializeApp } from "firebase/app";
-import { getAnalytics } from "firebase/analytics";
-// TODO: Add SDKs for Firebase products that you want to use
-// https://firebase.google.com/docs/web/setup#available-libraries
+### Readiness (valida SQL Server)
+GET {{PuertoTaxi.Api_HostAddress}}/health/ready
+Accept: application/json
 
-// Your web app's Firebase configuration
-// For Firebase JS SDK v7.20.0 and later, measurementId is optional
-const firebaseConfig = {
-  apiKey: "AIzaSyDXGnh9P68_I2Z1VXVXWGSwTQJoYZ1VyfA",
-  authDomain: "taxi-click-puntarenas.firebaseapp.com",
-  projectId: "taxi-click-puntarenas",
-  storageBucket: "taxi-click-puntarenas.firebasestorage.app",
-  messagingSenderId: "755042849542",
-  appId: "1:755042849542:web:d845de050159b87358c487",
-  measurementId: "G-S0Q27S4LTN"
-};
+### Login de admin/chofer (usar credenciales locales o de desarrollo, nunca reales)
+POST {{PuertoTaxi.Api_HostAddress}}/api/auth/login
+Content-Type: application/json
 
-// Initialize Firebase
-const app = initializeApp(firebaseConfig);
-const analytics = getAnalytics(app);
+{
+  "email": "admin@puertotaxi.local",
+  "password": "REEMPLAZAR_PASSWORD_LOCAL"
+}
+
+### Sesión actual (requiere cookie o Bearer del login anterior)
+GET {{PuertoTaxi.Api_HostAddress}}/api/me
+Accept: application/json

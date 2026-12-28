@@ -72,25 +72,7 @@ var appOptions = builder.Configuration.GetSection(AppOptions.SectionName).Get<Ap
 var proxyOptions = builder.Configuration.GetSection(ProxyOptions.SectionName).Get<ProxyOptions>() ?? new ProxyOptions();
 
 if (proxyOptions.Enabled)
-{
-    if (proxyOptions.KnownProxies.Length == 0)
-        throw new InvalidOperationException("Proxy:KnownProxies es obligatoria cuando Proxy:Enabled está activo.");
-
-    builder.Services.Configure<ForwardedHeadersOptions>(o =>
-    {
-        o.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
-        o.KnownNetworks.Clear();
-        o.KnownProxies.Clear();
-
-        foreach (var value in proxyOptions.KnownProxies)
-        {
-            if (!System.Net.IPAddress.TryParse(value, out var address))
-                throw new InvalidOperationException($"Proxy:KnownProxies contiene una IP inválida: {value}");
-
-            o.KnownProxies.Add(address);
-        }
-    });
-}
+    ForwardedHeadersSetup.Configure(builder.Services, proxyOptions);
 
 // ---------------------------------------------------------------- datos
 var connectionString = builder.Configuration.GetConnectionString("Default")
@@ -213,12 +195,14 @@ builder.Services.AddAuthorization(o =>
     o.AddPolicy(Policies.AdminOnly, p => p.RequireRole(nameof(UserRole.Admin)));
     o.AddPolicy(Policies.DriverOrAdmin, p => p.RequireRole(nameof(UserRole.Driver), nameof(UserRole.Admin)));
     o.AddPolicy(Policies.Authenticated, p => p.RequireAuthenticatedUser());
+
+    // Nota: no se usa FallbackPolicy porque convierte respuestas 404 (rutas
+    // inexistentes/Swagger fuera de Development) en 401. Todos los controladores
+    // y el hub ya llevan [Authorize] explícito y auth/health [AllowAnonymous].
 });
 
 // ---------------------------------------------------------------- rate limiting
-static string ClientKey(HttpContext ctx) =>
-    ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown";
-
+// La clave la calcula ClientIdentity (IPv4/IPv6 normalizadas y /64 para IPv6).
 // Se resuelve IOptions<AppOptions> en cada petición para que la configuración
 // inyectada por el host (p. ej. ApiFactory de pruebas) aplique aunque Program
 // haya leído builder.Configuration antes de Build.
@@ -244,7 +228,7 @@ builder.Services.AddRateLimiter(o =>
     o.AddPolicy("auth", ctx =>
     {
         var app = AppOptionsFor(ctx);
-        return RateLimitPartition.GetFixedWindowLimiter(ClientKey(ctx), _ =>
+        return RateLimitPartition.GetFixedWindowLimiter(ClientIdentity.Key(ctx), _ =>
             new FixedWindowRateLimiterOptions
             {
                 PermitLimit = app.AuthRateLimitPerMinute,
@@ -256,7 +240,7 @@ builder.Services.AddRateLimiter(o =>
     o.AddPolicy("refresh", ctx =>
     {
         var app = AppOptionsFor(ctx);
-        return RateLimitPartition.GetFixedWindowLimiter(ClientKey(ctx), _ =>
+        return RateLimitPartition.GetFixedWindowLimiter(ClientIdentity.Key(ctx), _ =>
             new FixedWindowRateLimiterOptions
             {
                 PermitLimit = Math.Max(1, app.RefreshRateLimitPerMinute),
@@ -268,7 +252,7 @@ builder.Services.AddRateLimiter(o =>
     o.AddPolicy("otp-request", ctx =>
     {
         var app = AppOptionsFor(ctx);
-        return RateLimitPartition.GetFixedWindowLimiter(ClientKey(ctx), _ =>
+        return RateLimitPartition.GetFixedWindowLimiter(ClientIdentity.Key(ctx), _ =>
             new FixedWindowRateLimiterOptions
             {
                 PermitLimit = Math.Max(1, app.OtpRateLimitPerMinute / 2),
@@ -280,7 +264,7 @@ builder.Services.AddRateLimiter(o =>
     o.AddPolicy("otp-verify", ctx =>
     {
         var app = AppOptionsFor(ctx);
-        return RateLimitPartition.GetFixedWindowLimiter(ClientKey(ctx), _ =>
+        return RateLimitPartition.GetFixedWindowLimiter(ClientIdentity.Key(ctx), _ =>
             new FixedWindowRateLimiterOptions
             {
                 PermitLimit = Math.Max(1, app.OtpRateLimitPerMinute * 3),
@@ -292,7 +276,7 @@ builder.Services.AddRateLimiter(o =>
     o.AddPolicy("chat", ctx =>
     {
         var app = AppOptionsFor(ctx);
-        return RateLimitPartition.GetFixedWindowLimiter(ClientKey(ctx), _ =>
+        return RateLimitPartition.GetFixedWindowLimiter(ClientIdentity.Key(ctx), _ =>
             new FixedWindowRateLimiterOptions
             {
                 PermitLimit = app.ChatRateLimitPerMinute,
@@ -304,7 +288,7 @@ builder.Services.AddRateLimiter(o =>
     o.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(ctx =>
     {
         var app = AppOptionsFor(ctx);
-        return RateLimitPartition.GetFixedWindowLimiter(ClientKey(ctx), _ =>
+        return RateLimitPartition.GetFixedWindowLimiter(ClientIdentity.Key(ctx), _ =>
             new FixedWindowRateLimiterOptions
             {
                 PermitLimit = app.GlobalRateLimitPerMinute,
@@ -427,9 +411,13 @@ if (!app.Environment.IsEnvironment("Testing") &&
 
 app.UseResponseCompression();
 
-// Cliente web incluido (wwwroot). En producción puede servirse aparte con su propio hosting.
-app.UseDefaultFiles();
-app.UseStaticFiles();
+// wwwroot es la app heredada solo para desarrollo local. En producción el
+// frontend oficial es React en Netlify y esta app paralela no se sirve.
+if (app.Environment.IsDevelopment())
+{
+    app.UseDefaultFiles();
+    app.UseStaticFiles();
+}
 
 app.UseCors("app");
 app.UseRateLimiter();
@@ -444,7 +432,13 @@ if (app.Environment.IsDevelopment())
 
 app.MapControllers();
 app.MapHub<TaxiHub>("/hubs/taxi");
-app.MapHealthChecks("/health").AllowAnonymous();
+// Liveness: no consulta SQL (Predicate = _ => false) para no tumbar el
+// chequeo del proxy si la BD está lenta/caída. La disponibilidad real de SQL
+// se valida en /health/ready.
+app.MapHealthChecks("/health", new HealthCheckOptions
+{
+    Predicate = _ => false
+}).AllowAnonymous();
 app.MapHealthChecks("/health/ready", new HealthCheckOptions
 {
     Predicate = check => check.Tags.Contains("ready")

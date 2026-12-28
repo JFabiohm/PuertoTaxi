@@ -68,6 +68,8 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
             e.Property(x => x.CancelReason).HasMaxLength(200);
 
             e.HasIndex(x => new { x.Status, x.CreatedAtUtc });
+            // MaintenanceService expira viajes Pending por ExpiresAtUtc.
+            e.HasIndex(x => new { x.Status, x.ExpiresAtUtc });
             e.HasIndex(x => x.PassengerId);
             e.HasIndex(x => x.DriverId);
             // Un solo viaje activo por pasajero. SQL Server rechaza OR en el
@@ -98,6 +100,8 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
             e.Property(x => x.SenderRole).HasConversion<string>().HasMaxLength(20);
 
             e.HasIndex(x => new { x.TripId, x.CreatedAtUtc });
+            // MaintenanceService purga mensajes antiguos por CreatedAtUtc.
+            e.HasIndex(x => x.CreatedAtUtc);
 
             e.HasOne(x => x.Trip)
              .WithMany(x => x.Messages)
@@ -157,6 +161,8 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
             e.Property(x => x.CodeHash).HasMaxLength(64).IsRequired();
             e.Property(x => x.Salt).HasMaxLength(64).IsRequired();
             e.HasIndex(x => new { x.Phone, x.CreatedAtUtc });
+            // MaintenanceService purga OTP viejos por CreatedAtUtc.
+            e.HasIndex(x => x.CreatedAtUtc);
         });
 
         b.Entity<RefreshToken>(e =>
@@ -168,6 +174,9 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
             e.Property(x => x.CreatedByIp).HasMaxLength(64);
             e.HasIndex(x => x.TokenHash).IsUnique();
             e.HasIndex(x => new { x.UserId, x.ExpiresAtUtc });
+            // MaintenanceService purga tokens vencidos o revocados por fecha.
+            e.HasIndex(x => x.ExpiresAtUtc);
+            e.HasIndex(x => x.RevokedAtUtc);
 
             e.HasOne(x => x.User)
              .WithMany()

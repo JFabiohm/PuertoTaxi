@@ -3,3 +3,4 @@
 /api/*   http://TaxisPuntarenas.somee.com/api/:splat   200
 /hubs/*  http://TaxisPuntarenas.somee.com/hubs/:splat  200
 /health  http://TaxisPuntarenas.somee.com/health       200
+/health/ready http://TaxisPuntarenas.somee.com/health/ready 200
