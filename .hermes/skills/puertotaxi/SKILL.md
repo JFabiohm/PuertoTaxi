@@ -29,7 +29,7 @@ Skill de proyecto para trabajar en **PuertoTaxi** (`/home/fabiohm/Work/PuertoTax
 - App de taxis de Puntarenas, Costa Rica. Roles: **pasajero** (OTP por teléfono), **chofer** (email+contraseña; disponibilidad, viajes, GPS, 10-33) y **admin** (flota, estadísticas, emergencias, auditoría).
 - Backend: **ASP.NET Core 10** (`src/PuertoTaxi.Api`), **EF Core 10 sobre SQL Server**, SignalR `/hubs/taxi`, FluentValidation, JWT en cookies HttpOnly + Bearer, políticas de rol, rate limiting, WhatsApp Cloud API.
 - Frontend: **React 19 + Vite 7** (`frontend/`), autenticación contra la API .NET (Firebase NO se usa para autenticar).
-- `src/PuertoTaxi.Api/wwwroot/` es un frontend viejo en JS plano que sigue servido por la API; `legacy/` es código aún más antiguo (login Firestore inseguro, no desplegar).
+- `src/PuertoTaxi.Api/wwwroot/` es un frontend viejo en JS plano que la API sirve solo en Development (no en Production/Testing); `legacy/` es código aún más antiguo (login Firestore inseguro, no desplegar).
 
 ## Producción (MUY IMPORTANTE)
 - **API y base de datos están publicadas en Somee** (`http://TaxisPuntarenas.somee.com`, MS SQL hospedado allí, HTTP sin SSL). **Frontend en Netlify** (`https://taxisrojoscr.netlify.app`), que proxya `/api/*`, `/hubs/*` y `/health` al HTTP de Somee.

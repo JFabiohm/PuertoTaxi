@@ -25,23 +25,9 @@ fi
 command -v dotnet >/dev/null 2>&1 || \
   fail "No se encontró dotnet. Instala el SDK de .NET 10 o exporta DOTNET_ROOT."
 
-echo "== 1/5 Compilando solución =="
-dotnet build "$ROOT/PuertoTaxi.slnx" --nologo -v q
-
-echo "== 2/5 Tests de integración =="
-if [[ -n "${TEST_DB_TEMPLATE:-}" ]]; then
-  # En Linux no hay LocalDB: la plantilla apunta al SQL local de pruebas.
-  export PUERTOTAXI_TEST_DB_TEMPLATE="$TEST_DB_TEMPLATE"
-  echo "Usando la BD de pruebas configurada en .env"
-else
-  echo "AVISO: sin TEST_DB_TEMPLATE; en Linux los tests necesitan SQL."
-fi
-dotnet test "$ROOT/PuertoTaxi.slnx" --nologo -v q
-
-echo "== 3/5 Build del frontend =="
-(cd "$ROOT/frontend" && npm run build)
-
-echo "== 4/5 Validando configuración de producción =="
+# El build y los tests (backend + frontend) ya los corrió scripts/test-gate.sh arriba;
+# aquí solo se valida la configuración de producción y la seguridad de paquetes.
+echo "== 1/2 Validando configuración de producción =="
 _otp_test_mode="$(printf '%s' "${OTP_TEST_MODE:-}" | tr '[:upper:]' '[:lower:]')"
 if [[ "$_otp_test_mode" != "false" ]]; then
   fail "OTP_TEST_MODE debe ser false en $ENV_FILE (actual: '${OTP_TEST_MODE:-vacío}')."
@@ -115,7 +101,7 @@ if printf '%s\n' "$_vuln_out" | grep -qi "has the following vulnerable packages"
 fi
 echo "Paquetes NuGet: sin vulnerabilidades reportadas."
 
-echo "== 5/5 Comprobaciones rápidas =="
+echo "== 2/2 Comprobaciones rápidas =="
 if curl -fsS --max-time 10 http://localhost:5218/health >/dev/null 2>&1; then
   echo "API local: OK"
 else

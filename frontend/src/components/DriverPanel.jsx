@@ -29,13 +29,25 @@ export default function DriverPanel({ user, execute, section, loading }) {
 
   async function load() {
     try {
-      const [availableTrips, myTrips] = await Promise.all([api.availableTrips(), api.trips()])
+      const [availableTrips, myTrips, freshUser] = await Promise.all([
+        api.availableTrips(),
+        api.trips(),
+        api.me(),
+      ])
       setAvailable(availableTrips || [])
       setMine(myTrips || [])
+      // El backend cambia el estado del chofer al aceptar/iniciar/completar/cancelar
+      // viajes; se sincroniza con el perfil real y no solo con el botón de estado.
+      if (freshUser?.driver?.status) setStatus(freshUser.driver.status)
     } finally {
       setLoaded(true)
     }
   }
+
+  // También sincroniza si App actualiza el usuario (p. ej. tras /api/me).
+  useEffect(() => {
+    if (user.driver?.status) setStatus(user.driver.status)
+  }, [user.driver?.status])
 
   useEffect(() => {
     execute(load)
