@@ -124,6 +124,18 @@ public sealed class CreateEmergencyValidator : AbstractValidator<CreateEmergency
     }
 }
 
+public sealed class ResolveEmergencyValidator : AbstractValidator<ResolveEmergencyRequest>
+{
+    public ResolveEmergencyValidator()
+    {
+        // La nota de resolución es opcional, pero si viene debe ser corta y sin controles.
+        RuleFor(x => x.Note)
+            .MaximumLength(300)
+            .Must(Text.NoControlChars)
+            .When(x => x.Note is not null);
+    }
+}
+
 public sealed class PassengerEmergencyValidator : AbstractValidator<PassengerEmergencyRequest>
 {
     public PassengerEmergencyValidator()

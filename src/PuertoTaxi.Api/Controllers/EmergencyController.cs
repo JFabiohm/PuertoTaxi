@@ -186,13 +186,17 @@ public sealed class EmergencyController(
     {
         var me = current.RequireId();
 
+        // La nota del admin es la de resolución; la nota original del chofer
+        // (Note) se conserva intacta.
+        var resolutionNote = string.IsNullOrWhiteSpace(request.Note) ? null : request.Note.Trim();
+
         var rows = await db.EmergencyAlerts
             .Where(a => a.Id == id && a.IsActive)
             .ExecuteUpdateAsync(s => s
                 .SetProperty(a => a.IsActive, false)
                 .SetProperty(a => a.ResolvedAtUtc, DateTime.UtcNow)
                 .SetProperty(a => a.ResolvedByUserId, me)
-                .SetProperty(a => a.Note, request.Note), ct);
+                .SetProperty(a => a.ResolutionNote, resolutionNote), ct);
 
         if (rows == 0) return NotFound();
 

@@ -65,7 +65,9 @@ public static class DtoMapper
         a.Longitude,
         a.IsActive,
         a.CreatedAtUtc,
-        a.ResolvedAtUtc);
+        a.ResolvedAtUtc,
+        a.Note,
+        a.ResolutionNote);
 
     public static AdminDriverDto ToAdminDriverDto(this User u) => new(
         u.Id,

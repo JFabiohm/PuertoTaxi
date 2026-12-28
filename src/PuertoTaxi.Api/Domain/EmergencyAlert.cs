@@ -18,5 +18,10 @@ public class EmergencyAlert
     public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;
     public DateTime? ResolvedAtUtc { get; set; }
     public Guid? ResolvedByUserId { get; set; }
+
+    /// <summary>Nota original del chofer al activar/actualizar el 10-33.</summary>
     public string? Note { get; set; }
+
+    /// <summary>Nota de la central al resolver la alerta; no reemplaza la del chofer.</summary>
+    public string? ResolutionNote { get; set; }
 }

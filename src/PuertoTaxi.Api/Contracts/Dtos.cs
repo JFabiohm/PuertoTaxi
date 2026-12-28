@@ -152,8 +152,11 @@ public sealed record EmergencyDto(
     decimal Longitude,
     bool IsActive,
     DateTime CreatedAtUtc,
-    DateTime? ResolvedAtUtc);
+    DateTime? ResolvedAtUtc,
+    string? Note,
+    string? ResolutionNote);
 
+/// <summary>Nota de resolución de la central (el campo JSON sigue siendo <c>note</c>).</summary>
 public sealed record ResolveEmergencyRequest(string? Note);
 
 public sealed record PassengerEmergencyRequest(decimal Latitude, decimal Longitude, string Description);

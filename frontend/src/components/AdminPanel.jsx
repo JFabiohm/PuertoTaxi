@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { HubConnectionBuilder, LogLevel } from '@microsoft/signalr'
 import { api, API_URL, hasSession } from '../api'
 import {
@@ -36,6 +36,18 @@ export default function AdminPanel({ execute, section, loading }) {
   const [showForm, setShowForm] = useState(false)
   const [driverToDeactivate, setDriverToDeactivate] = useState(null)
   const [liveLocations, setLiveLocations] = useState({})
+  // Espejo de la lista de emergencias activas para calcular cambios en vivo
+  // (creada/actualizada/resuelta) sin esperar al siguiente render.
+  const emergenciesRef = useRef([])
+
+  function applyEmergencies(next) {
+    emergenciesRef.current = next
+    setEmergencies(next)
+    setStats((current) => {
+      if (!current || current.activeEmergencies === next.length) return current
+      return { ...current, activeEmergencies: next.length }
+    })
+  }
 
   async function load() {
     const [driversResult, passengersResult, tripsResult, statsResult, emergenciesResult] = await Promise.allSettled([
@@ -50,7 +62,11 @@ export default function AdminPanel({ execute, section, loading }) {
     if (passengersResult.status === 'fulfilled') setPassengers(passengersResult.value || [])
     if (tripsResult.status === 'fulfilled') setTrips(tripsResult.value || [])
     if (statsResult.status === 'fulfilled') setStats(statsResult.value || null)
-    if (emergenciesResult.status === 'fulfilled') setEmergencies(emergenciesResult.value || [])
+    if (emergenciesResult.status === 'fulfilled') {
+      const list = emergenciesResult.value || []
+      emergenciesRef.current = list
+      setEmergencies(list)
+    }
     setLoaded(true)
 
     // Si algún endpoint falla, se conservan los datos de los demás y se
@@ -77,11 +93,43 @@ export default function AdminPanel({ execute, section, loading }) {
       setLiveLocations((current) => ({ ...current, [location.driverId]: location }))
     }
 
+    // Payload: EmergencyDto. Si la alerta sigue activa se agrega o actualiza
+    // por id (la misma fila al reactivar); si ya no está activa se quita.
+    function handleEmergencyCreated(emergency) {
+      if (!emergency?.id) return
+      const current = emergenciesRef.current
+      const exists = current.some((item) => item.id === emergency.id)
+
+      if (emergency.isActive === false) {
+        if (exists) applyEmergencies(current.filter((item) => item.id !== emergency.id))
+        return
+      }
+
+      applyEmergencies(
+        exists
+          ? current.map((item) => (item.id === emergency.id ? emergency : item))
+          : [emergency, ...current],
+      )
+    }
+
+    // Payload del notifier: { alertId }. Se acepta también string por robustez.
+    function handleEmergencyResolved(payload) {
+      const alertId = typeof payload === 'string' ? payload : payload?.alertId
+      if (!alertId) return
+      const current = emergenciesRef.current
+      if (!current.some((item) => item.id === alertId)) return
+      applyEmergencies(current.filter((item) => item.id !== alertId))
+    }
+
     connection.on('DriverLocationUpdated', handleDriverLocation)
+    connection.on('EmergencyCreated', handleEmergencyCreated)
+    connection.on('EmergencyResolved', handleEmergencyResolved)
     connection.start().catch(() => undefined)
 
     return () => {
       connection.off('DriverLocationUpdated', handleDriverLocation)
+      connection.off('EmergencyCreated', handleEmergencyCreated)
+      connection.off('EmergencyResolved', handleEmergencyResolved)
       connection.stop().catch(() => undefined)
     }
   }, [])
@@ -269,11 +317,12 @@ export default function AdminPanel({ execute, section, loading }) {
           <DataTable
             loading={!loaded}
             empty="No hay emergencias activas."
-            headers={['Chofer', 'Placa', 'Ubicación', 'Acción']}
+            headers={['Chofer', 'Placa', 'Ubicación', 'Nota', 'Acción']}
             rows={emergencies.map((emergency) => [
               emergency.driverName,
               emergency.driverPlate,
               `${emergency.latitude}, ${emergency.longitude}`,
+              emergency.note?.trim() || '—',
               <button
                 type="button"
                 className="secondary small"

@@ -381,3 +381,23 @@ END;
 
 COMMIT;
 GO
+
+
+-- Nota de resolución de la central separada de la nota original del chofer (10-33).
+BEGIN TRANSACTION;
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261228213000_EmergencyResolutionNote'
+)
+BEGIN
+    IF COL_LENGTH(N'EmergencyAlerts', N'ResolutionNote') IS NULL
+    BEGIN
+        ALTER TABLE [EmergencyAlerts] ADD [ResolutionNote] nvarchar(300) NULL;
+    END;
+
+    INSERT INTO [__EFMigrationsHistory] ([MigrationId], [ProductVersion])
+    VALUES (N'20261228213000_EmergencyResolutionNote', N'10.0.14');
+END;
+
+COMMIT;
+GO
