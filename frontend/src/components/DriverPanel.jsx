@@ -1,19 +1,26 @@
-import { useEffect, useRef, useState } from 'react'
-import { api, API_URL, hasSession } from '../api'
+import { useEffect, useState } from 'react'
 import { HubConnectionBuilder, LogLevel } from '@microsoft/signalr'
+import { api, API_URL, hasSession } from '../api'
+import { driverStatusClass, driverStatusLabel } from '../labels'
+import Modal from './Modal'
+import { AvailableRequests, ServicesList } from './DriverTripLists'
 
-export default function DriverPanel({ user, execute, section }) {
+export default function DriverPanel({ user, execute, section, loading }) {
   const [available, setAvailable] = useState([])
   const [mine, setMine] = useState([])
+  const [loaded, setLoaded] = useState(false)
   const [status, setStatus] = useState(user.driver?.status || 'Offline')
   const [price, setPrice] = useState({})
   const [popup, setPopup] = useState(null)
-  const connectionRef = useRef(null)
 
   async function load() {
-    const [availableTrips, myTrips] = await Promise.all([api.availableTrips(), api.trips()])
-    setAvailable(availableTrips)
-    setMine(myTrips)
+    try {
+      const [availableTrips, myTrips] = await Promise.all([api.availableTrips(), api.trips()])
+      setAvailable(availableTrips || [])
+      setMine(myTrips || [])
+    } finally {
+      setLoaded(true)
+    }
   }
 
   useEffect(() => {
@@ -28,22 +35,22 @@ export default function DriverPanel({ user, execute, section }) {
       .configureLogging(LogLevel.Warning)
       .build()
 
-    connection.on('TripCreated', load)
-    connection.on('EmergencyCreated', (emergency) => {
+    function handleEmergency(emergency) {
       if (emergency.driverId === user.id) return
       setPopup({
         title: 'Emergencia de un compañero',
         message: `${emergency.driverName} · Placa ${emergency.driverPlate}. Ubicación: ${emergency.latitude}, ${emergency.longitude}.`,
       })
-    })
-    connectionRef.current = connection
+    }
+
+    connection.on('TripCreated', load)
+    connection.on('EmergencyCreated', handleEmergency)
     connection.start().catch(() => undefined)
 
     return () => {
       connection.off('TripCreated', load)
-      connection.off('EmergencyCreated')
-      connection.stop()
-      connectionRef.current = null
+      connection.off('EmergencyCreated', handleEmergency)
+      connection.stop().catch(() => undefined)
     }
   }, [])
 
@@ -51,7 +58,9 @@ export default function DriverPanel({ user, execute, section }) {
     if (status !== 'Available' || !navigator.geolocation) return undefined
 
     const watchId = navigator.geolocation.watchPosition(
-      (position) => api.updateDriverLocation(position.coords.latitude, position.coords.longitude),
+      (position) => {
+        api.updateDriverLocation(position.coords.latitude, position.coords.longitude).catch(() => undefined)
+      },
       () => undefined,
       { enableHighAccuracy: true, maximumAge: 10000, timeout: 10000 },
     )
@@ -68,61 +77,144 @@ export default function DriverPanel({ user, execute, section }) {
   }
 
   async function useLocation() {
-    if (!navigator.geolocation) return execute(async () => { throw new Error('Este navegador no permite ubicación.') })
+    if (!navigator.geolocation) {
+      await execute(async () => { throw new Error('Este navegador no permite ubicación.') })
+      return
+    }
 
     navigator.geolocation.getCurrentPosition(
-      (position) => execute(async () => {
-        await api.updateDriverLocation(position.coords.latitude, position.coords.longitude)
-        setPopup({ title: 'Ubicación actualizada', message: 'Tu ubicación fue enviada correctamente a la central.' })
-      }),
+      (position) => {
+        execute(async () => {
+          await api.updateDriverLocation(position.coords.latitude, position.coords.longitude)
+          setPopup({ title: 'Ubicación actualizada', message: 'Tu ubicación fue enviada correctamente a la central.' })
+        })
+      },
       () => execute(async () => { throw new Error('No se pudo obtener la ubicación.') }),
       { enableHighAccuracy: true, timeout: 10000 },
     )
   }
 
-  async function action(action) {
+  async function runAction(run) {
     await execute(async () => {
-      await action()
+      await run()
       await load()
     })
   }
 
+  async function triggerEmergency() {
+    await runAction(async () => {
+      // Pendiente de coordinación con backend: hoy la alerta se envía con
+      // coordenadas 0,0 desde el botón 10-33.
+      await api.triggerEmergency({ latitude: 0, longitude: 0, note: 'Alerta activada desde el panel' })
+      setPopup({ title: '10-33 activado', message: 'La alerta fue enviada a la central.' })
+    })
+  }
+
+  function completeTrip(trip) {
+    const rawPrice = price[trip.id]
+    const numericPrice = rawPrice === '' || rawPrice === undefined ? null : Number(rawPrice)
+    return runAction(() => api.completeTrip(trip.id, Number.isFinite(numericPrice) ? numericPrice : null))
+  }
+
   const activeTrips = mine.filter((trip) => ['Accepted', 'InProgress'].includes(trip.status))
+
+  const listProps = {
+    loaded,
+    loading,
+  }
 
   return (
     <>
-      {section === 'home' && <section className="card driver-summary">
-        <div><p className="eyebrow">Panel del taxista</p><h2>{user.fullName || 'Taxista'}</h2><p className="muted">Gestiona tu disponibilidad y los servicios asignados.</p></div>
-        <div className="driver-controls">
-          <span className={`status status-${status.toLowerCase()}`}>{status}</span>
-          <button className="primary" onClick={() => updateStatus(status === 'Available' ? 'Offline' : 'Available')}>{status === 'Available' ? 'Ponerse offline' : 'Ponerse disponible'}</button>
-          <button className="outline" onClick={useLocation}>Actualizar ubicación</button>
-          <button className="danger" onClick={() => action(async () => { await api.triggerEmergency({ latitude: 0, longitude: 0, note: 'Alerta activada desde el panel' }); setPopup({ title: '10-33 activado', message: 'La alerta fue enviada a la central.' }) })}>Activar 10-33</button>
-        </div>
-      </section>}
-
-      {section === 'profile' && <section className="card"><p className="eyebrow">Cuenta</p><h2>Mi perfil</h2><p className="muted">Sesión activa para {user.fullName || user.email}.</p><p><strong>Estado:</strong> {status}</p></section>}
-
-      {(section === 'home' || section === 'requests') && <div className="layout two-columns">
-        <section className="card">
-          <div className="section-heading"><div><h2>Peticiones disponibles</h2><p className="muted">La dirección completa aparece después de aceptar.</p></div><button className="outline" onClick={() => execute(load)}>Actualizar</button></div>
-          <div className="trip-list">
-            {available.length === 0 && <p className="empty">No hay peticiones disponibles.</p>}
-            {available.map((trip) => <article className="trip" key={trip.id}><div><strong>{trip.zone}</strong><p>{trip.exactAddress}</p><small>{trip.paymentMethod} · {trip.unitType}</small></div><button className="primary" onClick={() => action(() => api.acceptTrip(trip.id))}>Aceptar</button></article>)}
+      {section === 'home' && (
+        <section className="card driver-summary">
+          <div>
+            <p className="eyebrow">Panel del chofer</p>
+            <h2>{user.fullName || 'Chofer'}</h2>
+            <p className="muted">Gestiona tu disponibilidad y los servicios asignados.</p>
+          </div>
+          <div className="driver-controls">
+            <span className={`status ${driverStatusClass(status)}`}>{driverStatusLabel(status)}</span>
+            <button
+              type="button"
+              className="primary"
+              disabled={loading}
+              onClick={() => updateStatus(status === 'Available' ? 'Offline' : 'Available')}
+            >
+              {status === 'Available' ? 'Desconectarse' : 'Ponerse disponible'}
+            </button>
+            <button type="button" className="outline" disabled={loading} onClick={useLocation}>
+              Actualizar ubicación
+            </button>
+            <button type="button" className="danger" disabled={loading} onClick={triggerEmergency}>
+              Activar 10-33
+            </button>
           </div>
         </section>
+      )}
 
-        {section === 'home' || section === 'services' ? <section className="card">
-          <div className="section-heading"><div><h2>Mis servicios</h2><p className="muted">Controla el estado de cada viaje.</p></div></div>
-          <div className="trip-list">
-            {activeTrips.length === 0 && <p className="empty">No tienes servicios activos.</p>}
-            {activeTrips.map((trip) => <article className="trip trip-column" key={trip.id}><div className="trip-content"><strong>{trip.zone}</strong><p>{trip.exactAddress}</p><span className={`status status-${trip.status.toLowerCase()}`}>{trip.status}</span></div><div className="trip-actions">{trip.status === 'Accepted' && <button className="secondary" onClick={() => action(() => api.startTrip(trip.id))}>Iniciar</button>}{trip.status === 'InProgress' && <><input type="number" min="0" placeholder="Precio" value={price[trip.id] || ''} onChange={(event) => setPrice({ ...price, [trip.id]: event.target.value })} /><button className="primary" onClick={() => action(() => api.completeTrip(trip.id, price[trip.id] ? Number(price[trip.id]) : null))}>Completar</button></>}</div></article>)}
+      {section === 'profile' && (
+        <section className="card">
+          <p className="eyebrow">Cuenta</p>
+          <h2>Mi perfil</h2>
+          <p className="muted">Sesión activa para {user.fullName || user.email}.</p>
+          <p><strong>Estado:</strong> {driverStatusLabel(status)}</p>
+        </section>
+      )}
+
+      {section === 'home' && (
+        <div className="layout layout--two driver-layout">
+          <AvailableRequests
+            {...listProps}
+            available={available}
+            onRefresh={() => execute(load)}
+            onAccept={(trip) => runAction(() => api.acceptTrip(trip.id))}
+          />
+          <ServicesList
+            {...listProps}
+            trips={activeTrips}
+            price={price}
+            onPriceChange={(id, value) => setPrice((current) => ({ ...current, [id]: value }))}
+            onStart={(trip) => runAction(() => api.startTrip(trip.id))}
+            onComplete={completeTrip}
+          />
+        </div>
+      )}
+
+      {section === 'requests' && (
+        <AvailableRequests
+          {...listProps}
+          available={available}
+          onRefresh={() => execute(load)}
+          onAccept={(trip) => runAction(() => api.acceptTrip(trip.id))}
+        />
+      )}
+
+      {section === 'services' && (
+        <ServicesList
+          {...listProps}
+          trips={activeTrips}
+          price={price}
+          onPriceChange={(id, value) => setPrice((current) => ({ ...current, [id]: value }))}
+          onStart={(trip) => runAction(() => api.startTrip(trip.id))}
+          onComplete={completeTrip}
+        />
+      )}
+
+      {popup && (
+        <Modal role="alertdialog" labelledBy="driver-popup-title" className="alert-modal" onClose={() => setPopup(null)}>
+          <div className="modal-header">
+            <div>
+              <p className="eyebrow">Central de Un Taxi Rojo</p>
+              <h2 id="driver-popup-title">{popup.title}</h2>
+            </div>
+            <button type="button" className="modal-close" aria-label="Cerrar" onClick={() => setPopup(null)}>×</button>
           </div>
-        </section> : null}
-      </div>}
-
-      {section === 'services' && <section className="card"><div className="section-heading"><div><h2>Mis servicios</h2><p className="muted">Controla el estado de cada viaje.</p></div></div><div className="trip-list">{activeTrips.length === 0 && <p className="empty">No tienes servicios activos.</p>}{activeTrips.map((trip) => <article className="trip trip-column" key={trip.id}><div className="trip-content"><strong>{trip.zone}</strong><p>{trip.exactAddress}</p><span className={`status status-${trip.status.toLowerCase()}`}>{trip.status}</span></div><div className="trip-actions">{trip.status === 'Accepted' && <button className="secondary" onClick={() => action(() => api.startTrip(trip.id))}>Iniciar</button>}{trip.status === 'InProgress' && <><input type="number" min="0" placeholder="Precio" value={price[trip.id] || ''} onChange={(event) => setPrice({ ...price, [trip.id]: event.target.value })} /><button className="primary" onClick={() => action(() => api.completeTrip(trip.id, price[trip.id] ? Number(price[trip.id]) : null))}>Completar</button></>}</div></article>)}</div></section>}
-      {popup && <div className="modal-backdrop" role="presentation"><section className="modal card alert-modal" role="alertdialog"><div className="modal-header"><div><p className="eyebrow">Central Puerto Taxi</p><h2>{popup.title}</h2></div><button className="modal-close" aria-label="Cerrar" onClick={() => setPopup(null)}>×</button></div><p className="muted">{popup.message}</p><button className="primary" onClick={() => setPopup(null)}>Aceptar</button></section></div>}
+          <p className="muted">{popup.message}</p>
+          <div className="button-row">
+            <button type="button" className="primary" data-autofocus onClick={() => setPopup(null)}>Aceptar</button>
+          </div>
+        </Modal>
+      )}
     </>
   )
 }

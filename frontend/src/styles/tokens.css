@@ -1,0 +1,140 @@
+/* ============================== TOKENS ============================== */
+:root {
+  color-scheme: light dark;
+
+  /* Tipografía del sistema (sin fuentes externas por CSP) */
+  --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --text-xs: .75rem;
+  --text-sm: .875rem;
+  --text-base: 1rem;
+  --text-lg: 1.15rem;
+  --text-xl: 1.35rem;
+  --text-2xl: clamp(1.5rem, 2.5vw, 2rem);
+  --text-3xl: clamp(1.85rem, 4vw, 2.6rem);
+
+  /* Espaciado */
+  --space-1: .25rem;
+  --space-2: .5rem;
+  --space-3: .75rem;
+  --space-4: 1rem;
+  --space-5: 1.25rem;
+  --space-6: 1.5rem;
+  --space-8: 2rem;
+  --space-10: 2.5rem;
+  --space-12: 3rem;
+
+  /* Radios y sombras */
+  --radius-sm: .5rem;
+  --radius-md: .75rem;
+  --radius-lg: 1rem;
+  --radius-xl: 1.375rem;
+  --radius-pill: 999px;
+  --shadow-sm: 0 1px 2px rgba(31, 27, 27, .06), 0 2px 8px rgba(31, 27, 27, .04);
+  --shadow-md: 0 8px 24px rgba(31, 27, 27, .08);
+  --shadow-lg: 0 20px 50px rgba(31, 27, 27, .18);
+
+  /* Superficies y texto (tema claro) */
+  --color-bg: #faf7f6;
+  --color-bg-subtle: #f3edec;
+  --color-surface: #ffffff;
+  --color-surface-muted: #f7f1f0;
+  --color-text: #1f1b1b;
+  --color-text-muted: #5c5454;
+  --color-border: #e6dcdc;
+  --color-border-strong: #cbbbbb;
+  --color-backdrop: rgba(31, 20, 20, .58);
+
+  /* Marca (taxi rojo de Puntarenas) */
+  --color-brand: #b91c1c;
+  --color-brand-hover: #991b1b;
+  --color-brand-active: #7f1d1d;
+  --color-brand-tint: #fdecec;
+  --color-brand-tint-hover: #f9d8d8;
+  --color-on-brand: #ffffff;
+
+  /* Acento ámbar para pendientes y alertas suaves */
+  --color-accent: #b45309;
+  --color-accent-tint: #fff4dc;
+  --color-accent-line: #f0d59a;
+
+  /* Semánticos */
+  --color-success: #1f7a4d;
+  --color-success-tint: #e7f6ee;
+  --color-success-line: #b8e0c9;
+  --color-info: #1d4ed8;
+  --color-info-tint: #e8f0ff;
+  --color-info-line: #bdd0fb;
+  --color-danger: #a61b1b;
+  --color-danger-tint: #fdecec;
+  --color-danger-line: #efc1c1;
+
+  /* Estados de viajes y choferes */
+  --status-pending-fg: #8a5300;
+  --status-pending-bg: #fff4dc;
+  --status-info-fg: #1d4ed8;
+  --status-info-bg: #e8f0ff;
+  --status-success-fg: #1f7a4d;
+  --status-success-bg: #e7f6ee;
+  --status-offline-fg: #5c5454;
+  --status-offline-bg: #eee7e6;
+  --status-danger-fg: #a61b1b;
+  --status-danger-bg: #fdecec;
+
+  /* Foco visible */
+  --color-focus: var(--color-brand);
+  --focus-ring: 0 0 0 3px rgba(185, 28, 28, .28);
+}
+
+/* Tema oscuro según preferencia del sistema */
+@media (prefers-color-scheme: dark) {
+  :root {
+    --shadow-sm: 0 1px 2px rgba(0, 0, 0, .4);
+    --shadow-md: 0 8px 24px rgba(0, 0, 0, .35);
+    --shadow-lg: 0 20px 50px rgba(0, 0, 0, .55);
+
+    --color-bg: #181314;
+    --color-bg-subtle: #20191a;
+    --color-surface: #221b1c;
+    --color-surface-muted: #2b2223;
+    --color-text: #f4eeee;
+    --color-text-muted: #c9bebe;
+    --color-border: #3a2e2f;
+    --color-border-strong: #584749;
+    --color-backdrop: rgba(0, 0, 0, .68);
+
+    --color-brand: #f87171;
+    --color-brand-hover: #fca5a5;
+    --color-brand-active: #fecaca;
+    --color-brand-tint: #3a1d1f;
+    --color-brand-tint-hover: #4a2427;
+    --color-on-brand: #1f0d0e;
+
+    --color-accent: #fbbf24;
+    --color-accent-tint: #3a2c12;
+    --color-accent-line: #6b5120;
+
+    --color-success: #6ee7a8;
+    --color-success-tint: #173326;
+    --color-success-line: #275a3f;
+    --color-info: #93c5fd;
+    --color-info-tint: #1c2b45;
+    --color-info-line: #2f4d78;
+    --color-danger: #fca5a5;
+    --color-danger-tint: #3a1a1b;
+    --color-danger-line: #6b3032;
+
+    --status-pending-fg: #fcd34d;
+    --status-pending-bg: #3b2c10;
+    --status-info-fg: #93c5fd;
+    --status-info-bg: #1c2b45;
+    --status-success-fg: #86efac;
+    --status-success-bg: #143323;
+    --status-offline-fg: #c9bebe;
+    --status-offline-bg: #2f2728;
+    --status-danger-fg: #fca5a5;
+    --status-danger-bg: #3a1a1b;
+
+    --color-focus: #fca5a5;
+    --focus-ring: 0 0 0 3px rgba(248, 113, 113, .35);
+  }
+}

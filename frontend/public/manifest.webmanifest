@@ -1,0 +1,31 @@
+{
+  "name": "Un Taxi Rojo — Taxis en Puntarenas",
+  "short_name": "Un Taxi Rojo",
+  "description": "Solicita y gestiona taxis en Puntarenas, Costa Rica.",
+  "lang": "es-CR",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#faf7f6",
+  "theme_color": "#b91c1c",
+  "icons": [
+    {
+      "src": "/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}

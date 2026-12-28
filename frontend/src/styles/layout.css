@@ -1,0 +1,151 @@
+/* ============================== LAYOUT ============================== */
+.page {
+  width: 100%;
+  max-width: 1160px;
+  min-height: 100vh;
+  margin: 0 auto;
+  padding: var(--space-8) var(--space-6) var(--space-12);
+}
+
+.landing-page {
+  position: relative;
+}
+
+.topbar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: var(--space-4) var(--space-6);
+  margin-bottom: var(--space-6);
+}
+
+.topbar h1 {
+  margin-bottom: 0;
+}
+
+.public-topbar {
+  align-items: center;
+}
+
+.brand-block {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+.brand-block > div {
+  min-width: 0;
+}
+
+.brand-logo {
+  width: 52px;
+  height: 52px;
+  flex: 0 0 auto;
+  border-radius: 14px;
+  box-shadow: var(--shadow-sm);
+}
+
+.user-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  color: var(--color-text-muted);
+}
+
+.user-name {
+  color: var(--color-text);
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.main-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin: 0 0 var(--space-6);
+  padding: var(--space-2);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-sm);
+}
+
+.nav-item {
+  min-height: 44px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  padding: 10px 14px;
+  color: var(--color-text-muted);
+  background: transparent;
+  font-weight: 650;
+}
+
+.nav-item:hover {
+  color: var(--color-text);
+  background: var(--color-surface-muted);
+}
+
+.nav-item.active {
+  color: var(--color-brand);
+  background: var(--color-brand-tint);
+}
+
+.layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-6);
+  align-items: start;
+}
+
+.layout--two {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.layout--dashboard {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+/* El historial ocupa todo el ancho para no quedar en una columna estrecha. */
+.layout--dashboard .trips-card {
+  grid-column: 1 / -1;
+}
+
+.driver-layout {
+  margin-top: var(--space-6);
+}
+
+.section-heading {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: var(--space-3) var(--space-4);
+}
+
+.site-footer {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-1);
+  margin-top: var(--space-8);
+  padding-top: var(--space-4);
+  border-top: 1px solid var(--color-border);
+  color: var(--color-text-muted);
+  font-size: .8rem;
+  line-height: 1.5;
+  text-align: center;
+}
+
+.site-footer a {
+  color: var(--color-brand);
+  font-weight: 650;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.site-footer a:hover {
+  color: var(--color-brand-hover);
+}

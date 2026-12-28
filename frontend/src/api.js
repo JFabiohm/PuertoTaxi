@@ -9,7 +9,14 @@ export function saveSession(response) {
 
 export function getStoredUser() {
   const value = sessionStorage.getItem(USER_KEY)
-  return value ? JSON.parse(value) : null
+  if (!value) return null
+  try {
+    return JSON.parse(value)
+  } catch {
+    // Storage corrupto: se descarta para no romper el render.
+    sessionStorage.removeItem(USER_KEY)
+    return null
+  }
 }
 
 export function hasSession() {
@@ -18,6 +25,33 @@ export function hasSession() {
 
 export function clearSession() {
   sessionStorage.removeItem(USER_KEY)
+}
+
+// Single-flight: si varias peticiones reciben 401 a la vez, todas comparten
+// una sola llamada a /api/auth/refresh y reintentan si tuvo éxito.
+let refreshPromise = null
+
+function refreshSession() {
+  if (refreshPromise) return refreshPromise
+
+  refreshPromise = (async () => {
+    try {
+      const res = await fetch(`${API_URL}/api/auth/refresh`, {
+        method: 'POST',
+        headers: { 'X-Cookie-Auth': '1' },
+        credentials: 'include',
+      })
+      if (!res.ok) clearSession()
+      return res.ok
+    } catch {
+      clearSession()
+      return false
+    } finally {
+      refreshPromise = null
+    }
+  })()
+
+  return refreshPromise
 }
 
 async function request(path, options = {}, canRetry = true) {
@@ -35,30 +69,44 @@ async function request(path, options = {}, canRetry = true) {
   })
 
   if (response.status === 401 && canRetry && !path.startsWith('/api/auth/')) {
-    const refreshed = await fetch(`${API_URL}/api/auth/refresh`, {
-      method: 'POST',
-      headers: { 'X-Cookie-Auth': '1' },
-      credentials: 'include',
-    })
-    if (refreshed.ok) return request(path, options, false)
-    clearSession()
+    const refreshed = await refreshSession()
+    if (refreshed) return request(path, options, false)
   }
 
   if (response.status === 204) return null
 
   const contentType = response.headers.get('content-type') || ''
   const payload = contentType.includes('json')
-    ? await response.json()
+    ? await response.json().catch(() => null)
     : await response.text()
 
   if (!response.ok) {
-    const validationMessage = payload?.errors
-      ? Object.values(payload.errors).flat().find(Boolean)
-      : null
-    throw new Error(validationMessage || payload?.detail || payload?.title || payload || `Error HTTP ${response.status}`)
+    throw new Error(errorMessage(payload, response.status))
   }
 
   return payload
+}
+
+// Normaliza errores de la API: mensajes de validación, ProblemDetails o texto
+// plano. Evita mostrar HTML completo o "[object Object]" al usuario.
+function errorMessage(payload, status) {
+  if (typeof payload === 'string') {
+    const text = payload.trim()
+    if (text && !/^<!doctype|^<html/i.test(text)) {
+      return text.length > 200 ? `${text.slice(0, 200)}…` : text
+    }
+    return `Error HTTP ${status}`
+  }
+
+  if (payload && typeof payload === 'object') {
+    const validationMessage = payload.errors && typeof payload.errors === 'object'
+      ? Object.values(payload.errors).flat().find(Boolean)
+      : null
+    const message = validationMessage || payload.detail || payload.title || payload.message || payload.error
+    if (typeof message === 'string' && message.trim()) return message
+  }
+
+  return `Error HTTP ${status}`
 }
 
 const json = (body) => JSON.stringify(body)

@@ -1,56 +1,56 @@
-# PuertoTaxi frontend
+# Un Taxi Rojo — Frontend
 
-Frontend React + Vite para PuertoTaxi.
+Frontend React 19 + Vite 7 para **Un Taxi Rojo**, el sistema de taxis de Puntarenas, Costa Rica.
+
+La aplicación web consume la API ASP.NET Core y usa cookies HttpOnly para la sesión. No usa Firebase ni fuentes o scripts externos; los estilos y la marca son propios y respetan la CSP de `public/_headers`.
 
 ## Desarrollo local
 
-```powershell
-npm install
-Copy-Item .env.example .env
+Requisitos: Node.js 22 LTS (o superior) y la API corriendo en `http://localhost:5218`.
+
+```bash
+npm ci
+cp .env.example .env
 npm run dev
 ```
 
-La API se espera en `http://localhost:5218`. Cambia `VITE_API_URL` en `.env` si utilizas otro puerto.
+Ajusta `VITE_API_URL` en `.env` si la API corre en otra dirección. En `.env.example` solo importa `VITE_API_URL`; el frontend no lee las variables `VITE_FIREBASE_*`.
 
-## Pruebas por rol
+Comandos disponibles:
 
-- **Pasajero:** solicita OTP, inicia sesión, crea/consulta viajes y puede enviar una emergencia escrita con su ubicación a la central por WhatsApp.
-- **Taxista:** inicia sesión con email y contraseña, cambia disponibilidad, consulta peticiones, acepta/inicia/completa viajes, actualiza ubicación y activa una emergencia.
-- **Administrador:** consulta estadísticas y peticiones, ve choferes activos, crea/edita/desactiva choferes y resuelve emergencias.
-- En Development, el OTP se muestra en el modal como código de desarrollo. En producción, el código se envía por WhatsApp Cloud API.
-
-La API debe estar iniciada en otra terminal:
-
-```powershell
-dotnet run --project ..\src\PuertoTaxi.Api\PuertoTaxi.Api.csproj --launch-profile http
+```bash
+npm run dev      # servidor de desarrollo con recarga en caliente
+npm run build    # compila a dist/ para producción
+npm run preview  # sirve localmente el build de dist/
 ```
 
-## Firebase
+## Roles y pruebas por rol
 
-Rellena las variables `VITE_FIREBASE_*` del archivo `.env` con la configuración de la aplicación web de Firebase. La API actual mantiene su propia autenticación JWT/OTP; Firebase queda preparado para Hosting y servicios web.
+- **Pasajero:** solicita un código OTP por teléfono, inicia sesión, crea y consulta viajes, y puede enviar una emergencia con su ubicación a la central por WhatsApp.
+- **Chofer:** inicia sesión con correo y contraseña, cambia su disponibilidad, consulta peticiones, acepta/inicia/completa viajes, envía su ubicación y activa una alerta 10-33.
+- **Administrador:** consulta estadísticas, peticiones, viajes activos, choferes activos con ubicación, pasajeros y emergencias; crea, edita y desactiva choferes.
 
-Antes de publicar, cambia `VITE_API_URL` a la URL pública donde esté alojada la API ASP.NET Core. Firebase Hosting no ejecuta la API .NET.
+En Development el OTP se muestra en el modal como código de desarrollo. En producción se envía por WhatsApp Cloud API.
 
-```powershell
-npm run build
-firebase login
-firebase init hosting
-firebase deploy --only hosting
+La API debe iniciarse en otra terminal (el SDK de .NET 10 se instala aparte en esta máquina):
+
+```bash
+dotnet run --project ../src/PuertoTaxi.Api/PuertoTaxi.Api.csproj --launch-profile http
 ```
 
-En `firebase init hosting` selecciona `dist` como directorio público y configura la aplicación como SPA. El archivo `firebase.json` ya contiene el fallback hacia `index.html`.
+## Autenticación y tiempo real
 
-## Peticiones y geolocalización en tiempo real
+- La sesión vive en cookies HttpOnly que emite la API. El frontend envía `credentials: 'include'` y el encabezado `X-Cookie-Auth: 1`.
+- En `sessionStorage` solo se guarda el perfil (sin tokens) bajo la clave `puertotaxi.user`.
+- Ante un 401, `src/api.js` hace un único refresh single-flight a `/api/auth/refresh` y reintenta la petición.
+- SignalR conecta a `${VITE_API_URL}/hubs/taxi` con `withCredentials`. El chofer escucha `TripCreated` y `EmergencyCreated`; el administrador escucha `DriverLocationUpdated`.
+- Las peticiones pendientes duran 10 minutos por defecto. Cuando el chofer está en estado `Available`, el navegador envía su ubicación con `watchPosition`.
 
-Las peticiones pendientes permanecen disponibles durante 10 minutos por defecto. El chofer recibe el evento `TripCreated` por SignalR y actualiza automáticamente su bolsa de peticiones.
+## Variables de entorno y WhatsApp
 
-La API expone el hub autenticado en `/hubs/taxi`. El frontend usa `@microsoft/signalr` y conecta con `${VITE_API_URL}/hubs/taxi`. Cuando el chofer está en estado `Available`, el navegador envía su ubicación mediante `watchPosition`; la API la almacena y publica `DriverLocationUpdated` para los administradores y choferes conectados.
+Solo se necesita `VITE_API_URL` en el frontend. El token de Meta nunca se configura en React: la API .NET envía los OTP y las emergencias desde el servidor.
 
-La geolocalización requiere permiso del navegador y HTTPS en producción. En desarrollo funciona con `localhost`/`127.0.0.1`. Para producción, configura `VITE_API_URL` con la URL HTTPS de la API y permite el origen del frontend en `App__AllowedOrigins`.
-
-## WhatsApp Cloud API
-
-El token de Meta nunca se configura en React. La API .NET envía las emergencias desde el servidor. Configura estos valores como secretos o variables de entorno de la API:
+Variables relevantes del backend:
 
 ```text
 WhatsApp__PhoneNumberId=<identificador del número de WhatsApp Business>
@@ -61,26 +61,33 @@ WhatsApp__OtpTemplateName=puertotaxi_otp
 WhatsApp__OtpTemplateLanguage=es
 ```
 
-En Meta Developers debes tener WhatsApp Cloud API configurada, el número empresarial habilitado y permisos para enviar mensajes. Crea y aprueba una plantilla de autenticación llamada `puertotaxi_otp` con una variable en el cuerpo para el código; si usas otro nombre o idioma, cambia `WhatsApp__OtpTemplateName` y `WhatsApp__OtpTemplateLanguage`.
+La plantilla de autenticación de WhatsApp se sigue llamando `puertotaxi_otp` (nombre técnico del contrato con Meta); si usas otro nombre o idioma, cambia `WhatsApp__OtpTemplateName` y `WhatsApp__OtpTemplateLanguage` en el servidor.
 
-El OTP se envía al teléfono del pasajero y las emergencias se envían a `WhatsApp__CentralPhoneNumber`. Las credenciales deben configurarse únicamente en el servidor, por ejemplo:
+## Estructura
 
-```powershell
-dotnet user-secrets init --project ..\src\PuertoTaxi.Api\PuertoTaxi.Api.csproj
-dotnet user-secrets set "WhatsApp:PhoneNumberId" "<phone-number-id>" --project ..\src\PuertoTaxi.Api\PuertoTaxi.Api.csproj
-dotnet user-secrets set "WhatsApp:AccessToken" "<token-de-meta>" --project ..\src\PuertoTaxi.Api\PuertoTaxi.Api.csproj
-dotnet user-secrets set "WhatsApp:CentralPhoneNumber" "50688889999" --project ..\src\PuertoTaxi.Api\PuertoTaxi.Api.csproj
-```
+- `index.html`: metadatos, título, `color-scheme`, favicon y manifest.
+- `public/`: `_redirects` (proxy de `/api/*`, `/hubs/*` y `/health` a Somee), `_headers` (CSP), iconos, manifest, `robots.txt`, `sitemap.xml` y `.well-known/security.txt`.
+- `src/main.jsx`: entrada de React.
+- `src/App.jsx`: landing pública, modal de acceso, panel de pasajero, navegación y pie.
+- `src/api.js`: cliente `fetch` y catálogo de endpoints.
+- `src/labels.js`: etiquetas en español para valores crudos de la API, zonas y tipos de unidad.
+- `src/components/`: `AdminPanel`, `DriverPanel`, `DriverTripLists`, `TripRequestForm`, `TripList`, `DataTable`, `Modal`, `Feedback` y `Brand`.
+- `src/styles.css` + `src/styles/`: tokens, tema claro/oscuro, base, layout, componentes y responsive.
 
-## Publicación
+## Publicación en Netlify
 
-Firebase Hosting y Netlify sirven el frontend estático (`npm run build`, directorio `dist`). Ninguno ejecuta esta API .NET ni hospeda SQL Server. Publica la API en Azure App Service, Render, Railway, Cloud Run, IIS/Somee u otro proveedor compatible con ASP.NET Core, y usa SQL Server administrado o el proveedor de base de datos correspondiente.
+La configuración vive en `netlify.toml` en la raíz del repositorio:
 
-Después de publicar la API:
+- base: `frontend`
+- comando: `npm run build`
+- directorio publicado: `dist`
+- `VITE_API_URL=https://taxisrojoscr.netlify.app`
 
-1. Define `VITE_API_URL` en las variables de entorno de Netlify o Firebase durante el build.
-2. Añade la URL pública del frontend a `App__AllowedOrigins` en la API.
-3. Configura `ConnectionStrings__Default`, `Jwt__Key`, las variables `WhatsApp__*` y el resto de secretos solo en el servidor.
-4. Verifica `/health` y `/health/ready`, y ejecuta `npm run build` antes de publicar.
+`public/_redirects` proxya `/api/*`, `/hubs/*` y `/health` al backend HTTP de Somee para que el navegador solo vea HTTPS. El frontend es estático: Netlify no ejecuta la API .NET ni hospeda SQL Server.
 
-Para Firebase: `firebase init hosting`, selecciona `dist` y SPA, luego `npm run build` y `firebase deploy --only hosting`. Para Netlify: conecta el repositorio, usa `frontend` como base directory, `npm run build` como build command y `frontend/dist` como publish directory.
+Antes de publicar, ejecuta `npm run build` y verifica en producción:
+
+1. Que el título y la marca muestren **Un Taxi Rojo**.
+2. Que la CSP permita los recursos propios (sin scripts inline ni fuentes/CDN externas).
+3. Que `/api/*` y `/hubs/*` respondan a través del proxy de Netlify.
+4. Que la API tenga el origen del frontend en `App__AllowedOrigins`.
