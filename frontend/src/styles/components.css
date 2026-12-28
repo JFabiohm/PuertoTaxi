@@ -781,16 +781,6 @@ tbody tr:last-child td {
   color: var(--color-success);
 }
 
-.location-picker__manual {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: var(--space-3);
-}
-
-.location-picker__manual label {
-  font-size: .85rem;
-}
-
 .trip-map-link {
   display: inline-block;
   margin-top: 6px;

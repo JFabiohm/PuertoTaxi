@@ -39,12 +39,6 @@ export function normalizeCoordinates(latitude, longitude) {
   }
 }
 
-export function formatCoordinates(latitude, longitude) {
-  const coords = normalizeCoordinates(latitude, longitude)
-  if (!coords) return ''
-  return `${coords.latitude.toFixed(6)}, ${coords.longitude.toFixed(6)}`
-}
-
 export function openStreetMapUrl(latitude, longitude, zoom = 16) {
   const coords = normalizeCoordinates(latitude, longitude)
   if (!coords) return null

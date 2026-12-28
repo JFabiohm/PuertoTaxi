@@ -26,7 +26,7 @@ npm run preview  # sirve localmente el build de dist/
 
 ## Roles y pruebas por rol
 
-- **Pasajero:** marca la ubicación de recogida en un mapa interactivo (con GPS del navegador o coordenadas manuales), solicita un código OTP por teléfono, inicia sesión, crea y consulta viajes, y puede enviar una emergencia con su ubicación a la central por WhatsApp.
+- **Pasajero:** marca la ubicación de recogida en un mapa interactivo (con GPS del navegador o tocando/arrastrando el marcador), solicita un código OTP por teléfono, inicia sesión, crea y consulta viajes, y puede enviar una emergencia con su ubicación a la central por WhatsApp.
 - **Chofer:** inicia sesión con correo y contraseña, cambia su disponibilidad, consulta peticiones, acepta/inicia/completa viajes, envía su ubicación y activa una alerta 10-33.
 - **Administrador:** consulta estadísticas, peticiones, viajes activos, choferes activos con ubicación, pasajeros y emergencias; crea, edita y desactiva choferes.
 

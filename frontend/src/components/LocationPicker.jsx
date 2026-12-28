@@ -4,10 +4,8 @@ import 'leaflet/dist/leaflet.css'
 import {
   DEFAULT_MAP_CENTER,
   DEFAULT_MAP_ZOOM,
-  formatCoordinates,
   isValidCoordinatePair,
   normalizeCoordinates,
-  toCoordinateNumber,
 } from '../location'
 
 // URL de tiles configurable; por defecto se usan los tiles públicos de
@@ -34,14 +32,9 @@ function prefersReducedMotion() {
     && window.matchMedia('(prefers-reduced-motion: reduce)').matches
 }
 
-function coordinatesKey(latitude, longitude) {
-  if (!isValidCoordinatePair(latitude, longitude)) return ''
-  const coords = normalizeCoordinates(latitude, longitude)
-  return `${coords.latitude},${coords.longitude}`
-}
-
 // Selector de ubicación de recogida: mapa Leaflet/OpenStreetMap, GPS del
-// navegador y campos numéricos sincronizados como alternativa de teclado.
+// navegador y marcador arrastrable. No muestra latitud/longitud al usuario;
+// las coordenadas se envían al padre para guardarlas en el viaje.
 export default function LocationPicker({
   latitude = null,
   longitude = null,
@@ -69,8 +62,6 @@ export default function LocationPicker({
   const coords = hasLocation ? normalizeCoordinates(latitude, longitude) : null
   const selectionKey = coords ? `${coords.latitude},${coords.longitude}` : ''
 
-  const [latText, setLatText] = useState(() => (coords ? String(coords.latitude) : ''))
-  const [lngText, setLngText] = useState(() => (coords ? String(coords.longitude) : ''))
   const [message, setMessage] = useState(null)
   const [geoLoading, setGeoLoading] = useState(false)
 
@@ -85,8 +76,8 @@ export default function LocationPicker({
     onChangeRef.current?.(normalized || { latitude: null, longitude: null })
   }
 
-  // Sincroniza los campos solo ante cambios externos (carga inicial, reset tras
-  // enviar el viaje); las ediciones locales conservan el texto tal cual.
+  // Sincroniza cambios externos de coordenadas (carga inicial, reset tras
+  // enviar el viaje) sin interferir con las emisiones propias del mapa/GPS.
   useEffect(() => {
     if (selectionKey === lastEmittedRef.current) {
       externalChangeRef.current = false
@@ -94,13 +85,6 @@ export default function LocationPicker({
     }
     externalChangeRef.current = true
     lastEmittedRef.current = selectionKey
-    if (coords) {
-      setLatText(String(coords.latitude))
-      setLngText(String(coords.longitude))
-    } else {
-      setLatText('')
-      setLngText('')
-    }
     setMessage(null)
   }, [selectionKey])
 
@@ -131,8 +115,6 @@ export default function LocationPicker({
       if (disabledRef.current) return
       const next = normalizeCoordinates(event.latlng.lat, event.latlng.lng)
       if (!next) return
-      setLatText(String(next.latitude))
-      setLngText(String(next.longitude))
       setMessage(null)
       emitChange(next)
     })
@@ -157,9 +139,9 @@ export default function LocationPicker({
   // Actualiza el marcador sin recrear el mapa cuando cambian las coordenadas.
   useEffect(() => {
     const map = mapRef.current
-    if (!map) return
     const externalChange = externalChangeRef.current
     externalChangeRef.current = false
+    if (!map) return
 
     if (!selectionKey) {
       if (markerRef.current) {
@@ -194,13 +176,14 @@ export default function LocationPicker({
         const position = marker.getLatLng()
         const next = normalizeCoordinates(position.lat, position.lng)
         if (!next) return
-        setLatText(String(next.latitude))
-        setLngText(String(next.longitude))
         setMessage(null)
         emitChange(next)
       })
       marker.addTo(map)
       markerRef.current = marker
+      if (externalChange) {
+        map.setView([lat, lng], Math.max(map.getZoom(), 15), { animate: !prefersReducedMotion() })
+      }
     }
 
     if (markerRef.current.dragging) {
@@ -235,8 +218,6 @@ export default function LocationPicker({
           setMessage({ type: 'error', text: 'El GPS devolvió una ubicación no válida. Marca el punto en el mapa.' })
           return
         }
-        setLatText(String(next.latitude))
-        setLngText(String(next.longitude))
         setMessage({ type: 'success', text: 'Ubicación actualizada con tu GPS.' })
         emitChange(next)
         const map = mapRef.current
@@ -263,75 +244,11 @@ export default function LocationPicker({
     )
   }
 
-  function handleManualChange(field, value) {
-    const nextLatText = field === 'latitude' ? value : latText
-    const nextLngText = field === 'longitude' ? value : lngText
-    if (field === 'latitude') setLatText(value)
-    else setLngText(value)
-
-    const parsedLat = toCoordinateNumber(nextLatText)
-    const parsedLng = toCoordinateNumber(nextLngText)
-
-    if (parsedLat === null && parsedLng === null) {
-      setMessage(null)
-      emitChange(null)
-      return
-    }
-
-    if (!isValidCoordinatePair(nextLatText, nextLngText)) {
-      // Entrada parcial o inválida: no conservar coordenadas viejas ocultas.
-      setMessage(null)
-      emitChange(null)
-      return
-    }
-
-    const next = normalizeCoordinates(nextLatText, nextLngText)
-    setMessage(null)
-    emitChange(next)
-    const map = mapRef.current
-    if (map) {
-      map.setView([next.latitude, next.longitude], Math.max(map.getZoom(), 15), {
-        animate: !prefersReducedMotion(),
-      })
-    }
-  }
-
-  function validateManual() {
-    const parsedLat = toCoordinateNumber(latText)
-    const parsedLng = toCoordinateNumber(lngText)
-
-    if (parsedLat === null && parsedLng === null) {
-      setMessage(null)
-      return
-    }
-    if (parsedLat === null || parsedLng === null) {
-      setMessage({ type: 'error', text: 'Completa latitud y longitud para fijar la ubicación.' })
-      return
-    }
-    if (!Number.isFinite(parsedLat) || !Number.isFinite(parsedLng)) {
-      setMessage({ type: 'error', text: 'Escribe coordenadas numéricas válidas.' })
-      return
-    }
-    if (parsedLat < -90 || parsedLat > 90 || parsedLng < -180 || parsedLng > 180) {
-      setMessage({ type: 'error', text: 'Las coordenadas están fuera de rango (latitud -90 a 90, longitud -180 a 180).' })
-      return
-    }
-    if (parsedLat === 0 && parsedLng === 0) {
-      setMessage({ type: 'error', text: 'La ubicación 0, 0 no es válida. Marca un punto real en el mapa.' })
-      return
-    }
-    setMessage(null)
-  }
-
   function handleClear() {
     if (disabled) return
-    setLatText('')
-    setLngText('')
     setMessage(null)
     emitChange(null)
   }
-
-  const showClear = hasLocation || latText.trim() !== '' || lngText.trim() !== ''
 
   return (
     <div
@@ -343,7 +260,7 @@ export default function LocationPicker({
       <p id={titleId} className="location-picker__title">Ubicación de recogida</p>
       <p id={hintId} className="help-text">
         Toca el mapa o arrastra el marcador para fijar el punto de recogida.
-        También puedes usar tu ubicación actual o escribir las coordenadas.
+        También puedes usar tu ubicación actual.
       </p>
 
       <div
@@ -363,7 +280,7 @@ export default function LocationPicker({
         >
           {geoLoading ? 'Obteniendo ubicación…' : 'Usar mi ubicación'}
         </button>
-        {showClear && (
+        {hasLocation && (
           <button
             type="button"
             className="outline"
@@ -377,7 +294,7 @@ export default function LocationPicker({
 
       <p className="location-picker__status" aria-live="polite">
         {hasLocation
-          ? `Ubicación seleccionada: ${formatCoordinates(latitude, longitude)}`
+          ? 'Ubicación de recogida marcada en el mapa.'
           : 'Sin ubicación seleccionada.'}
       </p>
 
@@ -389,35 +306,6 @@ export default function LocationPicker({
           {message.text}
         </p>
       )}
-
-      <div className="location-picker__manual">
-        <label>
-          Latitud
-          <input
-            type="text"
-            inputMode="decimal"
-            autoComplete="off"
-            placeholder="9.976300"
-            value={latText}
-            onChange={(event) => handleManualChange('latitude', event.target.value)}
-            onBlur={validateManual}
-            disabled={disabled}
-          />
-        </label>
-        <label>
-          Longitud
-          <input
-            type="text"
-            inputMode="decimal"
-            autoComplete="off"
-            placeholder="-84.838400"
-            value={lngText}
-            onChange={(event) => handleManualChange('longitude', event.target.value)}
-            onBlur={validateManual}
-            disabled={disabled}
-          />
-        </label>
-      </div>
     </div>
   )
 }

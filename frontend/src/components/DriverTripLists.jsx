@@ -27,10 +27,13 @@ export function AvailableRequests({ available, loaded, loading, onRefresh, onAcc
                 <div>
                   <strong>{trip.zone}</strong>
                   <p>{trip.exactAddress}</p>
-                  <small>{paymentLabel(trip.paymentMethod)} · {unitTypeLabel(trip.unitType)}</small>
+                  <small>
+                    Pago: {paymentLabel(trip.paymentMethod)} · {unitTypeLabel(trip.unitType)}
+                    {trip.hasPet ? ' · Con mascota' : ''}
+                  </small>
                   {mapUrl && (
                     <a className="trip-map-link" href={mapUrl} target="_blank" rel="noreferrer">
-                      Ver ubicación en mapa
+                      Ver ubicación GPS del pasajero
                     </a>
                   )}
                 </div>
@@ -83,10 +86,14 @@ export function ServicesList({
               <div className="trip-content">
                 <strong>{trip.zone}</strong>
                 <p>{trip.exactAddress}</p>
+                <small>
+                  Pago: {paymentLabel(trip.paymentMethod)} · {unitTypeLabel(trip.unitType)}
+                  {trip.hasPet ? ' · Con mascota' : ''}
+                </small>
                 <span className={`status ${tripStatusClass(trip.status)}`}>{tripStatusLabel(trip.status)}</span>
                 {mapUrl && (
                   <a className="trip-map-link" href={mapUrl} target="_blank" rel="noreferrer">
-                    Ver ubicación en mapa
+                    Ver ubicación GPS del pasajero
                   </a>
                 )}
               </div>
