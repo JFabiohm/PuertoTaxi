@@ -92,7 +92,7 @@ public sealed class AdminController(
             DriverProfile = new DriverProfile
             {
                 LicensePlate = request.LicensePlate.Trim().ToUpperInvariant(),
-                UnitType = request.UnitType.Trim(),
+                UnitType = UnitTypes.Normalize(request.UnitType) ?? request.UnitType.Trim(),
                 CurrentZone = request.CurrentZone.Trim(),
                 Status = DriverStatus.Offline,
                 IsApproved = true
@@ -150,7 +150,8 @@ public sealed class AdminController(
         }
 
         if (request.FullName is not null) user.FullName = request.FullName.Trim();
-        if (request.UnitType is not null) user.DriverProfile.UnitType = request.UnitType.Trim();
+        if (request.UnitType is not null)
+            user.DriverProfile.UnitType = UnitTypes.Normalize(request.UnitType) ?? request.UnitType.Trim();
         if (request.CurrentZone is not null) user.DriverProfile.CurrentZone = request.CurrentZone.Trim();
         if (request.IsApproved is not null) user.DriverProfile.IsApproved = request.IsApproved.Value;
         if (request.IsActive is not null) user.IsActive = request.IsActive.Value;

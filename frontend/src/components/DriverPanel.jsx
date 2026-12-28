@@ -1,8 +1,10 @@
-import { useEffect, useState } from 'react'
-import { HubConnectionBuilder, LogLevel } from '@microsoft/signalr'
-import { api, API_URL, hasSession } from '../api'
+import { useEffect, useRef, useState } from 'react'
+import { api, hasSession } from '../api'
 import { driverStatusClass, driverStatusLabel } from '../labels'
+import { createTaxiHubConnection, syncTripGroups } from '../realtime'
+import ConnectionStatus from './ConnectionStatus'
 import Modal from './Modal'
+import TripChatModal from './TripChatModal'
 import { AvailableRequests, ServicesList } from './DriverTripLists'
 
 export default function DriverPanel({ user, execute, section, loading }) {
@@ -13,6 +15,17 @@ export default function DriverPanel({ user, execute, section, loading }) {
   const [price, setPrice] = useState({})
   const [popup, setPopup] = useState(null)
   const [confirmEmergency, setConfirmEmergency] = useState(false)
+  const [hubState, setHubState] = useState('disconnected')
+  const [latestMessage, setLatestMessage] = useState(null)
+  const [chatTrip, setChatTrip] = useState(null)
+
+  const connectionRef = useRef(null)
+  const joinedTripsRef = useRef(new Set())
+  const activeTripIdsRef = useRef([])
+
+  const activeTrips = mine.filter((trip) => ['Accepted', 'InProgress'].includes(trip.status))
+  const activeTripIds = activeTrips.map((trip) => trip.id)
+  const activeTripKey = activeTripIds.join(',')
 
   async function load() {
     try {
@@ -29,31 +42,83 @@ export default function DriverPanel({ user, execute, section, loading }) {
 
     if (!hasSession()) return undefined
 
-    const connection = new HubConnectionBuilder()
-      // La cookie HttpOnly se envía sola en el handshake; sin token en la URL.
-      .withUrl(`${API_URL}/hubs/taxi`, { withCredentials: true })
-      .withAutomaticReconnect()
-      .configureLogging(LogLevel.Warning)
-      .build()
+    const connection = createTaxiHubConnection()
+    connectionRef.current = connection
+    let disposed = false
+
+    function reload() {
+      if (disposed) return
+      execute(load)
+    }
 
     function handleEmergency(emergency) {
-      if (emergency.driverId === user.id) return
+      if (disposed || emergency.driverId === user.id) return
       setPopup({
         title: 'Emergencia de un compañero',
         message: `${emergency.driverName} · Placa ${emergency.driverPlate}. Ubicación: ${emergency.latitude}, ${emergency.longitude}.`,
       })
     }
 
-    connection.on('TripCreated', load)
+    function handleMessage(message) {
+      if (disposed) return
+      setLatestMessage(message)
+    }
+
+    function rejoinTrips() {
+      if (disposed) return
+      joinedTripsRef.current.clear()
+      syncTripGroups(connection, joinedTripsRef, activeTripIdsRef.current)
+    }
+
+    connection.on('TripCreated', reload)
+    connection.on('TripUpdated', reload)
+    connection.on('Message', handleMessage)
     connection.on('EmergencyCreated', handleEmergency)
-    connection.start().catch(() => undefined)
+
+    connection.onreconnecting((error) => {
+      console.warn('SignalR reconectando…', error)
+      if (!disposed) setHubState('reconnecting')
+    })
+    connection.onreconnected(() => {
+      if (disposed) return
+      setHubState('connected')
+      rejoinTrips()
+    })
+    connection.onclose((error) => {
+      if (error) console.warn('SignalR cerrado con error.', error)
+      joinedTripsRef.current.clear()
+      if (!disposed) setHubState('disconnected')
+    })
+
+    connection.start()
+      .then(() => {
+        if (disposed) return
+        setHubState('connected')
+        rejoinTrips()
+      })
+      .catch((error) => {
+        console.warn('No se pudo conectar al hub de tiempo real.', error)
+        if (!disposed) setHubState('disconnected')
+      })
 
     return () => {
-      connection.off('TripCreated', load)
+      disposed = true
+      connection.off('TripCreated', reload)
+      connection.off('TripUpdated', reload)
+      connection.off('Message', handleMessage)
       connection.off('EmergencyCreated', handleEmergency)
+      joinedTripsRef.current.clear()
+      connectionRef.current = null
       connection.stop().catch(() => undefined)
     }
   }, [])
+
+  // Se une/sale de los grupos de viaje según cambian los viajes activos y el
+  // estado de la conexión (por ejemplo, tras reconectar).
+  useEffect(() => {
+    activeTripIdsRef.current = activeTripIds
+    syncTripGroups(connectionRef.current, joinedTripsRef, activeTripIds)
+  }, [activeTripKey, hubState])
 
   useEffect(() => {
     if (status !== 'Available' || !navigator.geolocation) return undefined
@@ -166,8 +231,6 @@ export default function DriverPanel({ user, execute, section, loading }) {
     return runAction(() => api.completeTrip(trip.id, Number.isFinite(numericPrice) ? numericPrice : null))
   }
 
-  const activeTrips = mine.filter((trip) => ['Accepted', 'InProgress'].includes(trip.status))
-
   const listProps = {
     loaded,
     loading,
@@ -175,6 +238,10 @@ export default function DriverPanel({ user, execute, section, loading }) {
 
   return (
     <>
+      <div className="panel-realtime">
+        <ConnectionStatus state={hubState} />
+      </div>
+
       {section === 'home' && (
         <section className="card driver-summary">
           <div>
@@ -231,6 +298,7 @@ export default function DriverPanel({ user, execute, section, loading }) {
             onPriceChange={(id, value) => setPrice((current) => ({ ...current, [id]: value }))}
             onStart={(trip) => runAction(() => api.startTrip(trip.id))}
             onComplete={completeTrip}
+            onChat={(trip) => setChatTrip(trip)}
           />
         </div>
       )}
@@ -252,6 +320,16 @@ export default function DriverPanel({ user, execute, section, loading }) {
           onPriceChange={(id, value) => setPrice((current) => ({ ...current, [id]: value }))}
           onStart={(trip) => runAction(() => api.startTrip(trip.id))}
           onComplete={completeTrip}
+          onChat={(trip) => setChatTrip(trip)}
+        />
+      )}
+
+      {chatTrip && (
+        <TripChatModal
+          trip={chatTrip}
+          currentUserId={user.id}
+          latestMessage={latestMessage}
+          onClose={() => setChatTrip(null)}
         />
       )}
 

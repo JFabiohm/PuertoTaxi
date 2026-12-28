@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import { HubConnectionBuilder, LogLevel } from '@microsoft/signalr'
-import { api, API_URL, hasSession } from '../api'
+import { api, hasSession } from '../api'
+import { createTaxiHubConnection } from '../realtime'
 import {
   DRIVER_UNIT_TYPE_OPTIONS,
   ZONES,
@@ -13,6 +13,7 @@ import {
   tripStatusLabel,
   unitTypeLabel,
 } from '../labels'
+import ConnectionStatus from './ConnectionStatus'
 import DataTable from './DataTable'
 import Modal from './Modal'
 
@@ -39,6 +40,7 @@ export default function AdminPanel({ execute, section, loading }) {
   const [showForm, setShowForm] = useState(false)
   const [driverToDeactivate, setDriverToDeactivate] = useState(null)
   const [liveLocations, setLiveLocations] = useState({})
+  const [hubState, setHubState] = useState('disconnected')
   // Espejo de la lista de emergencias activas para calcular cambios en vivo
   // (creada/actualizada/resuelta) sin esperar al siguiente render.
   const emergenciesRef = useRef([])
@@ -101,22 +103,18 @@ export default function AdminPanel({ execute, section, loading }) {
 
     if (!hasSession()) return undefined
 
-    const connection = new HubConnectionBuilder()
-      // La cookie HttpOnly se envía sola en el handshake; sin token en la URL.
-      .withUrl(`${API_URL}/hubs/taxi`, { withCredentials: true })
-      .withAutomaticReconnect()
-      .configureLogging(LogLevel.Warning)
-      .build()
+    const connection = createTaxiHubConnection()
+    let disposed = false
 
     function handleDriverLocation(location) {
-      if (!location?.driverId) return
+      if (disposed || !location?.driverId) return
       setLiveLocations((current) => ({ ...current, [location.driverId]: location }))
     }
 
     // Payload: EmergencyDto. Si la alerta sigue activa se agrega o actualiza
     // por id (la misma fila al reactivar); si ya no está activa se quita.
     function handleEmergencyCreated(emergency) {
-      if (!emergency?.id) return
+      if (disposed || !emergency?.id) return
       const current = emergenciesRef.current
       const exists = current.some((item) => item.id === emergency.id)
 
@@ -134,6 +132,7 @@ export default function AdminPanel({ execute, section, loading }) {
 
     // Payload del notifier: { alertId }. Se acepta también string por robustez.
     function handleEmergencyResolved(payload) {
+      if (disposed) return
       const alertId = typeof payload === 'string' ? payload : payload?.alertId
       if (!alertId) return
       const current = emergenciesRef.current
@@ -144,9 +143,30 @@ export default function AdminPanel({ execute, section, loading }) {
     connection.on('DriverLocationUpdated', handleDriverLocation)
     connection.on('EmergencyCreated', handleEmergencyCreated)
     connection.on('EmergencyResolved', handleEmergencyResolved)
-    connection.start().catch(() => undefined)
+
+    connection.onreconnecting((error) => {
+      console.warn('SignalR reconectando…', error)
+      if (!disposed) setHubState('reconnecting')
+    })
+    connection.onreconnected(() => {
+      if (!disposed) setHubState('connected')
+    })
+    connection.onclose((error) => {
+      if (error) console.warn('SignalR cerrado con error.', error)
+      if (!disposed) setHubState('disconnected')
+    })
+
+    connection.start()
+      .then(() => {
+        if (!disposed) setHubState('connected')
+      })
+      .catch((error) => {
+        console.warn('No se pudo conectar al hub de tiempo real.', error)
+        if (!disposed) setHubState('disconnected')
+      })
 
     return () => {
+      disposed = true
       connection.off('DriverLocationUpdated', handleDriverLocation)
       connection.off('EmergencyCreated', handleEmergencyCreated)
       connection.off('EmergencyResolved', handleEmergencyResolved)
@@ -245,6 +265,10 @@ export default function AdminPanel({ execute, section, loading }) {
 
   return (
     <>
+      <div className="panel-realtime">
+        <ConnectionStatus state={hubState} />
+      </div>
+
       {section === 'home' && (
         stats ? (
           <section className="stats-grid" aria-label="Estadísticas">

@@ -53,7 +53,7 @@ public sealed class TripsController(
             PaymentMethod = request.PaymentMethod,
             HasPet = request.HasPet,
             MariaStyle = string.IsNullOrWhiteSpace(request.MariaStyle) ? "TIQUETE Y FECHA AL DIA" : request.MariaStyle.Trim(),
-            UnitType = string.IsNullOrWhiteSpace(request.UnitType) ? "CUALQUIERA" : request.UnitType.Trim(),
+            UnitType = UnitTypes.Normalize(request.UnitType) ?? UnitTypes.Any,
             Status = TripStatus.Pending,
             ExpiresAtUtc = DateTime.UtcNow.AddSeconds(_app.PendingTripSeconds)
         };
@@ -116,12 +116,23 @@ public sealed class TripsController(
         if (profile is null || !profile.IsApproved)
             return Problem(statusCode: 403, title: "Cuenta no aprobada");
 
+        // Solo se muestran viajes compatibles con las preferencias del chofer:
+        // mascota, pago SINPE y tipo de unidad (CUALQUIERA comodín; SEDÁN legado
+        // equivale a SEDAN). Si el perfil no tiene preferencias cargadas, sus
+        // valores por defecto (false) se respetan igual que en Accept.
         var now = DateTime.UtcNow;
+        var allowedUnits = UnitTypes.EquivalentStoredValues(profile.UnitType);
+        var acceptsPets = profile.AcceptsPets;
+        var acceptsSinpe = profile.AcceptsSinpe;
+
         var trips = await db.Trips.AsNoTracking()
             .Where(t => t.Status == TripStatus.Pending
                         && t.DriverId == null
                         && t.ExpiresAtUtc > now
-                        && t.PassengerId != me)
+                        && t.PassengerId != me
+                        && (!t.HasPet || acceptsPets)
+                        && (t.PaymentMethod != PaymentMethod.Sinpe || acceptsSinpe)
+                        && allowedUnits.Contains(t.UnitType.Trim().ToUpper()))
             .OrderBy(t => t.CreatedAtUtc)
             .Take(20)
             .ToListAsync(ct);
@@ -151,6 +162,22 @@ public sealed class TripsController(
     {
         var me = current.RequireId();
         var now = DateTime.UtcNow;
+
+        // Validación temprana de compatibilidad antes de reclamar el viaje. Si
+        // el chofer no tiene perfil, se deja seguir el flujo atómico existente
+        // (terminará en 409 "No disponible").
+        var profile = await db.DriverProfiles.AsNoTracking()
+            .SingleOrDefaultAsync(d => d.UserId == me, ct);
+        if (profile is not null)
+        {
+            var candidate = await db.Trips.AsNoTracking()
+                .SingleOrDefaultAsync(t => t.Id == id, ct);
+            if (candidate is not null && !IsCompatible(candidate, profile))
+            {
+                return Problem(statusCode: 409, title: "Viaje incompatible con tus preferencias",
+                    detail: IncompatibilityDetail(candidate, profile));
+            }
+        }
 
         // La estrategia de reintentos de SQL Server exige que las transacciones
         // manuales se ejecuten dentro de ella.
@@ -455,6 +482,39 @@ public sealed class TripsController(
         statusCode: StatusCodes.Status409Conflict,
         title: "Ya tienes un viaje activo",
         detail: "Solo puedes tener un viaje activo a la vez. Espera a que termine o cancélalo antes de pedir otro.");
+
+    /// <summary>
+    /// Regla única de compatibilidad viaje/chofer usada por Available y Accept.
+    /// </summary>
+    private static bool IsCompatible(Trip trip, DriverProfile profile)
+    {
+        if (trip.HasPet && !profile.AcceptsPets) return false;
+        if (trip.PaymentMethod == PaymentMethod.Sinpe && !profile.AcceptsSinpe) return false;
+
+        var tripUnit = UnitTypes.CanonicalOrRaw(trip.UnitType, UnitTypes.Any);
+        var driverUnit = UnitTypes.CanonicalOrRaw(profile.UnitType, UnitTypes.Any);
+        return tripUnit == UnitTypes.Any || tripUnit == driverUnit;
+    }
+
+    private static string IncompatibilityDetail(Trip trip, DriverProfile profile)
+    {
+        var reasons = new List<string>();
+
+        if (trip.HasPet && !profile.AcceptsPets)
+            reasons.Add("el pasajero viaja con mascota y no aceptas mascotas");
+
+        if (trip.PaymentMethod == PaymentMethod.Sinpe && !profile.AcceptsSinpe)
+            reasons.Add("el pago es por SINPE y no aceptas SINPE");
+
+        var tripUnit = UnitTypes.CanonicalOrRaw(trip.UnitType, UnitTypes.Any);
+        var driverUnit = UnitTypes.CanonicalOrRaw(profile.UnitType, UnitTypes.Any);
+        if (tripUnit != UnitTypes.Any && tripUnit != driverUnit)
+            reasons.Add($"el viaje requiere unidad {tripUnit} y tu unidad es {driverUnit}");
+
+        return reasons.Count == 0
+            ? "El viaje no coincide con tus preferencias."
+            : $"No puedes tomar este viaje: {string.Join("; ", reasons)}.";
+    }
 
     /// <summary>Detecta violación de índice único en SQL Server (2601/2627).</summary>
     private static bool IsUniqueActiveTripViolation(DbUpdateException ex)

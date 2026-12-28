@@ -118,7 +118,7 @@ public sealed class DriversController(AppDbContext db, CurrentUser current, IRea
         if (request.AcceptsSinpe is not null) p.AcceptsSinpe = request.AcceptsSinpe.Value;
         if (request.AcceptsPets is not null) p.AcceptsPets = request.AcceptsPets.Value;
         if (request.MariaStyle is not null) p.MariaStyle = request.MariaStyle.Trim();
-        if (request.UnitType is not null) p.UnitType = request.UnitType.Trim();
+        if (request.UnitType is not null) p.UnitType = UnitTypes.Normalize(request.UnitType) ?? request.UnitType.Trim();
         if (request.CurrentZone is not null) p.CurrentZone = request.CurrentZone.Trim();
 
         await db.SaveChangesAsync(ct);

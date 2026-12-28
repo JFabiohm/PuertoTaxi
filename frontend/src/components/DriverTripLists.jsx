@@ -48,6 +48,7 @@ export function ServicesList({
   onPriceChange,
   onStart,
   onComplete,
+  onChat,
 }) {
   return (
     <section className="card">
@@ -72,6 +73,16 @@ export function ServicesList({
                 <span className={`status ${tripStatusClass(trip.status)}`}>{tripStatusLabel(trip.status)}</span>
               </div>
               <div className="trip-actions">
+                {onChat && (trip.status === 'Accepted' || trip.status === 'InProgress') && (
+                  <button
+                    type="button"
+                    className="secondary"
+                    disabled={loading}
+                    onClick={() => onChat(trip)}
+                  >
+                    Abrir chat
+                  </button>
+                )}
                 {trip.status === 'Accepted' && (
                   <button
                     type="button"

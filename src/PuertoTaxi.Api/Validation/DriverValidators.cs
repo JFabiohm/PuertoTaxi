@@ -29,8 +29,18 @@ public sealed class UpdateDriverPreferencesValidator : AbstractValidator<UpdateD
     public UpdateDriverPreferencesValidator()
     {
         RuleFor(x => x.MariaStyle).MaximumLength(60).Must(Text.NoControlChars).When(x => x.MariaStyle is not null);
-        RuleFor(x => x.UnitType).MaximumLength(20).Must(Text.NoControlChars).When(x => x.UnitType is not null);
-        RuleFor(x => x.CurrentZone).MaximumLength(60).Must(Text.NoControlChars).When(x => x.CurrentZone is not null);
+        RuleFor(x => x.UnitType)
+            .MaximumLength(20)
+            .Must(UnitTypes.IsValid)
+            .WithMessage(UnitTypes.InvalidMessage)
+            .When(x => x.UnitType is not null);
+        // La zona actual es texto operativo libre: no se impone todavía el
+        // catálogo oficial de zonas para no rechazar datos existentes/erratas.
+        RuleFor(x => x.CurrentZone)
+            .NotEmpty().WithMessage("La zona actual es obligatoria.")
+            .MaximumLength(60).WithMessage("La zona actual no puede superar 60 caracteres.")
+            .Must(Text.NoControlChars).WithMessage("La zona actual contiene caracteres no permitidos.")
+            .When(x => x.CurrentZone is not null);
     }
 }
 

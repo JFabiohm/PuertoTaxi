@@ -41,10 +41,12 @@ function refreshSession() {
         headers: { 'X-Cookie-Auth': '1' },
         credentials: 'include',
       })
-      if (!res.ok) clearSession()
+      // Solo se limpia la sesión cuando el servidor confirma que ya no es
+      // válida; un error 5xx o de red no debe cerrar sesión por sí solo.
+      if (res.status === 401 || res.status === 403) clearSession()
       return res.ok
     } catch {
-      clearSession()
+      // Error de red temporal: se conserva la sesión local para reintentar.
       return false
     } finally {
       refreshPromise = null
@@ -52,6 +54,17 @@ function refreshSession() {
   })()
 
   return refreshPromise
+}
+
+function createApiError(message, status, payload, isNetwork = false) {
+  const error = new Error(message)
+  error.status = status
+  error.isNetwork = isNetwork
+  if (payload && typeof payload === 'object') {
+    error.title = payload.title || null
+    error.detail = payload.detail || null
+  }
+  return error
 }
 
 async function request(path, options = {}, canRetry = true) {
@@ -62,11 +75,21 @@ async function request(path, options = {}, canRetry = true) {
     headers.set('Content-Type', 'application/json')
   }
 
-  const response = await fetch(`${API_URL}${path}`, {
-    ...options,
-    headers,
-    credentials: 'include',
-  })
+  let response
+  try {
+    response = await fetch(`${API_URL}${path}`, {
+      ...options,
+      headers,
+      credentials: 'include',
+    })
+  } catch {
+    throw createApiError(
+      'No se pudo conectar con el servidor. Revisa tu conexión e intenta de nuevo.',
+      0,
+      null,
+      true,
+    )
+  }
 
   if (response.status === 401 && canRetry && !path.startsWith('/api/auth/')) {
     const refreshed = await refreshSession()
@@ -81,7 +104,7 @@ async function request(path, options = {}, canRetry = true) {
     : await response.text()
 
   if (!response.ok) {
-    throw new Error(errorMessage(payload, response.status))
+    throw createApiError(errorMessage(payload, response.status), response.status, payload)
   }
 
   return payload
@@ -144,6 +167,11 @@ export const api = {
   cancelTrip: (id, reason) => request(`/api/trips/${id}/cancel`, {
     method: 'POST',
     body: json({ reason }),
+  }),
+  tripMessages: (id) => request(`/api/trips/${id}/messages`),
+  sendTripMessage: (id, text) => request(`/api/trips/${id}/messages`, {
+    method: 'POST',
+    body: json({ text, audioData: null }),
   }),
   drivers: () => request('/api/drivers'),
   updateDriverStatus: (status) => request('/api/drivers/me/status', {

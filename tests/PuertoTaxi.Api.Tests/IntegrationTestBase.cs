@@ -78,7 +78,10 @@ public abstract class IntegrationTestBase : IClassFixture<ApiFactory>
     }
 
     protected async Task<(HttpClient Client, AdminDriverDto Driver, string Email)> NewDriverAsync(
-        bool setAvailable = true)
+        bool setAvailable = true,
+        bool acceptsSinpe = true,
+        bool acceptsPets = true,
+        string unitType = "SEDAN")
     {
         var admin = await AdminClientAsync();
         var suffix = NewSuffix();
@@ -93,7 +96,7 @@ public abstract class IntegrationTestBase : IClassFixture<ApiFactory>
             email,
             password = ApiFactory.DriverPassword,
             licensePlate = plate,
-            unitType = "SEDAN",
+            unitType,
             currentZone = "Puntarenas Centro"
         });
         res.EnsureSuccessStatusCode();
@@ -101,6 +104,15 @@ public abstract class IntegrationTestBase : IClassFixture<ApiFactory>
         var driver = await ReadAsync<AdminDriverDto>(res);
         var auth = await LoginAsync(email, ApiFactory.DriverPassword);
         var client = WithToken(auth.AccessToken);
+
+        // Preferencias explícitas: por defecto el perfil nace sin aceptar SINPE
+        // ni mascotas, y la compatibilidad de viajes las exige.
+        var preferences = await client.PatchAsJsonAsync("/api/drivers/me/preferences", new
+        {
+            acceptsSinpe,
+            acceptsPets
+        });
+        preferences.EnsureSuccessStatusCode();
 
         if (setAvailable)
         {

@@ -70,6 +70,11 @@ const ROLE_LABEL = {
   Admin: 'Administrador',
 }
 
+const SENDER_ROLE_LABEL = {
+  Passenger: 'Pasajero',
+  Driver: 'Chofer',
+}
+
 const EMERGENCY_DELIVERY_STATUS_LABEL = {
   Pending: 'Pendiente',
   Sent: 'Enviada',
@@ -94,6 +99,10 @@ export function unitTypeLabel(value) {
 
 export function roleLabel(value) {
   return ROLE_LABEL[value] || value || '—'
+}
+
+export function senderRoleLabel(value) {
+  return SENDER_ROLE_LABEL[value] || value || 'Participante'
 }
 
 export function emergencyDeliveryStatusLabel(value) {

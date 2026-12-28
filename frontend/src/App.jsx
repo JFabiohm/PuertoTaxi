@@ -1,10 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
-import { api, clearSession, getStoredUser, saveSession } from './api'
+import { api, clearSession, getStoredUser, hasSession, saveSession } from './api'
+import { createTaxiHubConnection, syncTripGroups } from './realtime'
 import AdminPanel from './components/AdminPanel'
 import Brand from './components/Brand'
+import ConnectionStatus from './components/ConnectionStatus'
 import DriverPanel from './components/DriverPanel'
 import Feedback from './components/Feedback'
 import Modal from './components/Modal'
+import TripChatModal from './components/TripChatModal'
 import TripList from './components/TripList'
 import TripRequestForm from './components/TripRequestForm'
 
@@ -34,7 +37,53 @@ function App() {
   const [emergency, setEmergency] = useState(emptyEmergency)
   const [login, setLogin] = useState({ email: '', password: '' })
   const [otp, setOtp] = useState({ phone: '', code: '', devCode: '' })
+  const [tripToCancel, setTripToCancel] = useState(null)
+  const [cancelReason, setCancelReason] = useState('')
+  const [chatTrip, setChatTrip] = useState(null)
+  const [latestMessage, setLatestMessage] = useState(null)
+  const [passengerHubState, setPassengerHubState] = useState('disconnected')
   const skipTripsLoadRef = useRef(false)
+  const sessionCheckedRef = useRef(false)
+  const passengerConnectionRef = useRef(null)
+  const passengerJoinedRef = useRef(new Set())
+
+  const passengerActiveTripIds = user?.role === 'Passenger'
+    ? trips
+      .filter((item) => ['Pending', 'Accepted', 'InProgress'].includes(item.status))
+      .map((item) => item.id)
+    : []
+  const passengerTripKey = passengerActiveTripIds.join(',')
+  const passengerActiveTripIdsRef = useRef(passengerActiveTripIds)
+  passengerActiveTripIdsRef.current = passengerActiveTripIds
+
+  // Al montar con un usuario guardado en sessionStorage se valida la sesión
+  // real contra la API. Solo un 401/403 cierra la sesión local; un fallo de
+  // red temporal conserva el perfil para no expulsar al usuario sin motivo.
+  useEffect(() => {
+    if (sessionCheckedRef.current) return
+    sessionCheckedRef.current = true
+
+    if (!getStoredUser()) return
+
+    api.me()
+      .then((fresh) => {
+        if (!fresh) return
+        saveSession({ user: fresh })
+        setUser(fresh)
+      })
+      .catch((reason) => {
+        if (reason?.status === 401 || reason?.status === 403) {
+          clearSession()
+          setUser(null)
+          setTrips([])
+          setTripsLoaded(false)
+          setSection('home')
+          setNotice('Tu sesión expiró. Inicia sesión de nuevo.')
+        } else {
+          setError(reason?.message || 'No se pudo verificar la sesión con el servidor.')
+        }
+      })
+  }, [])
 
   useEffect(() => {
     if (user?.role !== 'Passenger') return
@@ -65,6 +114,96 @@ function App() {
       setTripsLoaded(true)
     }
   }
+
+  // Actualización silenciosa para eventos SignalR y polling de respaldo.
+  async function refreshTripsQuietly() {
+    try {
+      setTrips(await api.trips())
+      setTripsLoaded(true)
+    } catch (reason) {
+      console.warn('No se pudieron actualizar los viajes en segundo plano.', reason)
+    }
+  }
+
+  // Conexión SignalR del pasajero: escucha cambios de sus viajes activos y
+  // mensajes del chat de viaje.
+  useEffect(() => {
+    if (user?.role !== 'Passenger' || !hasSession()) {
+      setPassengerHubState('disconnected')
+      return undefined
+    }
+
+    const connection = createTaxiHubConnection()
+    passengerConnectionRef.current = connection
+    let disposed = false
+
+    function reloadTrips() {
+      if (disposed) return
+      refreshTripsQuietly()
+    }
+
+    function handleMessage(message) {
+      if (disposed) return
+      setLatestMessage(message)
+    }
+
+    function rejoinTrips() {
+      if (disposed) return
+      passengerJoinedRef.current.clear()
+      syncTripGroups(connection, passengerJoinedRef, passengerActiveTripIdsRef.current)
+    }
+
+    connection.on('TripUpdated', reloadTrips)
+    connection.on('Message', handleMessage)
+
+    connection.onreconnecting((error) => {
+      console.warn('SignalR reconectando…', error)
+      if (!disposed) setPassengerHubState('reconnecting')
+    })
+    connection.onreconnected(() => {
+      if (disposed) return
+      setPassengerHubState('connected')
+      rejoinTrips()
+    })
+    connection.onclose((error) => {
+      if (error) console.warn('SignalR cerrado con error.', error)
+      passengerJoinedRef.current.clear()
+      if (!disposed) setPassengerHubState('disconnected')
+    })
+
+    connection.start()
+      .then(() => {
+        if (disposed) return
+        setPassengerHubState('connected')
+        rejoinTrips()
+      })
+      .catch((error) => {
+        console.warn('No se pudo conectar al hub de tiempo real.', error)
+        if (!disposed) setPassengerHubState('disconnected')
+      })
+
+    return () => {
+      disposed = true
+      connection.off('TripUpdated', reloadTrips)
+      connection.off('Message', handleMessage)
+      passengerJoinedRef.current.clear()
+      passengerConnectionRef.current = null
+      connection.stop().catch(() => undefined)
+    }
+  }, [user?.role, user?.id])
+
+  useEffect(() => {
+    syncTripGroups(passengerConnectionRef.current, passengerJoinedRef, passengerActiveTripIds)
+  }, [passengerTripKey, passengerHubState, user?.role])
+
+  // Polling de respaldo mientras el hosting no garantice WebSockets estables.
+  useEffect(() => {
+    if (user?.role !== 'Passenger') return undefined
+    const interval = window.setInterval(() => {
+      if (document.visibilityState === 'visible') refreshTripsQuietly()
+    }, 20000)
+    return () => window.clearInterval(interval)
+  }, [user?.role, user?.id])
 
   async function requestEmergencyLocation() {
     if (!navigator.geolocation) {
@@ -171,9 +310,30 @@ function App() {
     setUser(null)
     setTrips([])
     setTripsLoaded(false)
+    setTripToCancel(null)
+    setChatTrip(null)
     setSection('home')
     setError('')
     setNotice('Sesión cerrada.')
+  }
+
+  function requestCancelTrip(trip) {
+    setCancelReason('')
+    setTripToCancel(trip)
+  }
+
+  async function confirmCancelTrip() {
+    const target = tripToCancel
+    if (!target) return
+    const reason = cancelReason.trim() || 'Cancelado por el pasajero'
+    setTripToCancel(null)
+    setCancelReason('')
+
+    await execute(async () => {
+      await api.cancelTrip(target.id, reason)
+      await loadTrips()
+      setNotice('Viaje cancelado correctamente.')
+    })
   }
 
   function closeAuth() {
@@ -430,6 +590,10 @@ function App() {
     <main className="page">
       <PanelHeader user={user} onLogout={logout} title="Panel de pasajero" section={section} onSectionChange={setSection} />
 
+      <div className="panel-realtime">
+        <ConnectionStatus state={passengerHubState} />
+      </div>
+
       <Feedback error={error} notice={notice} />
 
       {user.role === 'Passenger' && section === 'home' && (
@@ -472,7 +636,13 @@ function App() {
               </div>
               <button type="button" className="outline" onClick={() => execute(loadTrips)} disabled={loading}>Actualizar</button>
             </div>
-            <TripList trips={trips} loaded={tripsLoaded} />
+            <TripList
+              trips={trips}
+              loaded={tripsLoaded}
+              loading={loading}
+              onCancel={requestCancelTrip}
+              onChat={setChatTrip}
+            />
           </section>
         </div>
       )}
@@ -486,7 +656,13 @@ function App() {
             </div>
             <button type="button" className="outline" onClick={() => execute(loadTrips)} disabled={loading}>Actualizar</button>
           </div>
-          <TripList trips={trips} loaded={tripsLoaded} />
+          <TripList
+            trips={trips}
+            loaded={tripsLoaded}
+            loading={loading}
+            onCancel={requestCancelTrip}
+            onChat={setChatTrip}
+          />
         </section>
       )}
 
@@ -496,6 +672,68 @@ function App() {
           <h2>Mi perfil</h2>
           <p className="muted">Sesión activa para {user.fullName || user.phone || user.email}.</p>
         </section>
+      )}
+
+      {tripToCancel && (
+        <Modal
+          labelledBy="cancel-trip-title"
+          describedBy="cancel-trip-desc"
+          className="alert-modal"
+          onClose={() => setTripToCancel(null)}
+        >
+          <div className="modal-header">
+            <div>
+              <p className="eyebrow">Cancelar viaje</p>
+              <h2 id="cancel-trip-title">¿Cancelar tu viaje?</h2>
+            </div>
+            <button type="button" className="modal-close" aria-label="Cerrar" onClick={() => setTripToCancel(null)}>×</button>
+          </div>
+          <p id="cancel-trip-desc" className="muted">
+            Se cancelará el viaje a <strong>{tripToCancel.zone}</strong> ({tripToCancel.exactAddress}).
+            {tripToCancel.status === 'Accepted' ? ' El chofer asignado será notificado.' : ''}
+          </p>
+          <form
+            className="form-stack"
+            onSubmit={(event) => {
+              event.preventDefault()
+              confirmCancelTrip()
+            }}
+          >
+            <label>
+              Motivo (opcional)
+              <input
+                type="text"
+                maxLength="200"
+                value={cancelReason}
+                placeholder="Ej.: cambié de planes"
+                onChange={(event) => setCancelReason(event.target.value)}
+              />
+            </label>
+            <div className="button-row">
+              <button
+                type="button"
+                className="outline"
+                data-autofocus
+                disabled={loading}
+                onClick={() => setTripToCancel(null)}
+              >
+                No, conservar
+              </button>
+              <button type="submit" className="danger" disabled={loading}>
+                {loading ? 'Cancelando…' : 'Sí, cancelar viaje'}
+              </button>
+            </div>
+          </form>
+        </Modal>
+      )}
+
+      {chatTrip && (
+        <TripChatModal
+          trip={chatTrip}
+          currentUserId={user.id}
+          latestMessage={latestMessage}
+          onClose={() => setChatTrip(null)}
+        />
       )}
 
       <Footer />

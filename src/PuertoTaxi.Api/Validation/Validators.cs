@@ -1,5 +1,6 @@
 using FluentValidation;
 using PuertoTaxi.Api.Contracts;
+using PuertoTaxi.Api.Domain;
 using PuertoTaxi.Api.Services;
 
 namespace PuertoTaxi.Api.Validation;
@@ -78,7 +79,11 @@ public sealed class CreateTripValidator : AbstractValidator<CreateTripRequest>
         RuleFor(x => x.PaymentMethod).IsInEnum();
         RuleFor(x => x.MariaStyle).MaximumLength(60).Must(Text.NoControlChars)
             .When(x => x.MariaStyle is not null);
-        RuleFor(x => x.UnitType).MaximumLength(20).Must(Text.NoControlChars)
+        RuleFor(x => x.UnitType)
+            .MaximumLength(20)
+            .Must(Text.NoControlChars)
+            .Must(UnitTypes.IsValidOrEmpty)
+            .WithMessage(UnitTypes.InvalidMessage)
             .When(x => x.UnitType is not null);
     }
 }
@@ -164,8 +169,18 @@ public sealed class CreateDriverValidator : AbstractValidator<CreateDriverReques
             .Matches("[A-Z]").WithMessage("Debe incluir al menos una mayúscula.")
             .Matches("[0-9]").WithMessage("Debe incluir al menos un número.");
         RuleFor(x => x.LicensePlate).NotEmpty().MaximumLength(12).Matches(@"^[A-Za-z0-9\- ]+$");
-        RuleFor(x => x.UnitType).NotEmpty().MaximumLength(20);
-        RuleFor(x => x.CurrentZone).NotEmpty().MaximumLength(60);
+        RuleFor(x => x.UnitType)
+            .NotEmpty()
+            .MaximumLength(20)
+            .Must(UnitTypes.IsValid)
+            .WithMessage(UnitTypes.InvalidMessage);
+        // La zona actual es texto operativo libre (no se restringe al catálogo
+        // oficial para no romper datos históricos ni erratas); solo se exige
+        // contenido, largo acotado y ausencia de caracteres de control.
+        RuleFor(x => x.CurrentZone)
+            .NotEmpty().WithMessage("La zona actual es obligatoria.")
+            .MaximumLength(60).WithMessage("La zona actual no puede superar 60 caracteres.")
+            .Must(Text.NoControlChars).WithMessage("La zona actual contiene caracteres no permitidos.");
     }
 }
 
@@ -179,8 +194,16 @@ public sealed class UpdateDriverValidator : AbstractValidator<UpdateDriverReques
             .WithMessage("El teléfono debe tener entre 8 y 15 dígitos.")
             .When(x => x.Phone is not null);
         RuleFor(x => x.Email).MaximumLength(160).EmailAddress().When(x => x.Email is not null);
-        RuleFor(x => x.UnitType).MaximumLength(20).When(x => x.UnitType is not null);
-        RuleFor(x => x.CurrentZone).MaximumLength(60).When(x => x.CurrentZone is not null);
+        RuleFor(x => x.UnitType)
+            .MaximumLength(20)
+            .Must(UnitTypes.IsValid)
+            .WithMessage(UnitTypes.InvalidMessage)
+            .When(x => x.UnitType is not null);
+        RuleFor(x => x.CurrentZone)
+            .NotEmpty().WithMessage("La zona actual es obligatoria.")
+            .MaximumLength(60).WithMessage("La zona actual no puede superar 60 caracteres.")
+            .Must(Text.NoControlChars).WithMessage("La zona actual contiene caracteres no permitidos.")
+            .When(x => x.CurrentZone is not null);
     }
 }
 
