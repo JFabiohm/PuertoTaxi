@@ -5,6 +5,7 @@ using System.Text;
 using System.Text.Json;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
@@ -780,15 +781,10 @@ public class AuthSeguridadTests(ApiFactory factory) : IntegrationTestBase(factor
         }
         finally
         {
-            try
-            {
-                await using var db = new AppDbContext(options);
-                await db.Database.EnsureDeletedAsync();
-            }
-            catch
-            {
-                // Si no se puede borrar la BD temporal no debe romper la prueba.
-            }
+            SqlConnection.ClearAllPools();
+            await using var db = new AppDbContext(options);
+            await db.Database.EnsureDeletedAsync();
+            SqlConnection.ClearAllPools();
         }
     }
 

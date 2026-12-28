@@ -165,9 +165,7 @@ public sealed class CreateDriverValidator : AbstractValidator<CreateDriverReques
             .Must(p => OtpRequestValidator.Digits(p).Length is >= 8 and <= 15)
             .WithMessage("El teléfono debe tener entre 8 y 15 dígitos.");
         RuleFor(x => x.Email).NotEmpty().MaximumLength(160).EmailAddress();
-        RuleFor(x => x.Password).NotEmpty().MinimumLength(10).MaximumLength(128)
-            .Matches("[A-Z]").WithMessage("Debe incluir al menos una mayúscula.")
-            .Matches("[0-9]").WithMessage("Debe incluir al menos un número.");
+        RuleFor(x => x.Password).PasswordPolicyRule();
         RuleFor(x => x.LicensePlate).NotEmpty().MaximumLength(12).Matches(@"^[A-Za-z0-9\- ]+$");
         RuleFor(x => x.UnitType)
             .NotEmpty()
@@ -194,6 +192,7 @@ public sealed class UpdateDriverValidator : AbstractValidator<UpdateDriverReques
             .WithMessage("El teléfono debe tener entre 8 y 15 dígitos.")
             .When(x => x.Phone is not null);
         RuleFor(x => x.Email).MaximumLength(160).EmailAddress().When(x => x.Email is not null);
+        RuleFor(x => x.Password!).PasswordPolicyRule().When(x => x.Password is not null);
         RuleFor(x => x.UnitType)
             .MaximumLength(20)
             .Must(UnitTypes.IsValid)
@@ -204,6 +203,23 @@ public sealed class UpdateDriverValidator : AbstractValidator<UpdateDriverReques
             .MaximumLength(60).WithMessage("La zona actual no puede superar 60 caracteres.")
             .Must(Text.NoControlChars).WithMessage("La zona actual contiene caracteres no permitidos.")
             .When(x => x.CurrentZone is not null);
+    }
+}
+
+public sealed class ChangePasswordRequestValidator : AbstractValidator<ChangePasswordRequest>
+{
+    public ChangePasswordRequestValidator()
+    {
+        RuleFor(x => x.CurrentPassword).NotEmpty().MaximumLength(PasswordPolicy.MaxLength);
+        RuleFor(x => x.NewPassword).PasswordPolicyRule();
+    }
+}
+
+public sealed class AdminResetPasswordRequestValidator : AbstractValidator<AdminResetPasswordRequest>
+{
+    public AdminResetPasswordRequestValidator()
+    {
+        RuleFor(x => x.NewPassword).PasswordPolicyRule();
     }
 }
 

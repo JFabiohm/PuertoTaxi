@@ -11,6 +11,7 @@ using Microsoft.AspNetCore.ResponseCompression;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
 using Microsoft.OpenApi;
 using PuertoTaxi.Api.Configuration;
@@ -218,6 +219,12 @@ builder.Services.AddAuthorization(o =>
 static string ClientKey(HttpContext ctx) =>
     ctx.Connection.RemoteIpAddress?.ToString() ?? "unknown";
 
+// Se resuelve IOptions<AppOptions> en cada petición para que la configuración
+// inyectada por el host (p. ej. ApiFactory de pruebas) aplique aunque Program
+// haya leído builder.Configuration antes de Build.
+static AppOptions AppOptionsFor(HttpContext ctx) =>
+    ctx.RequestServices.GetRequiredService<IOptions<AppOptions>>().Value;
+
 builder.Services.AddRateLimiter(o =>
 {
     o.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
@@ -234,54 +241,77 @@ builder.Services.AddRateLimiter(o =>
         }, cancellationToken);
     };
 
-    o.AddPolicy("auth", ctx => RateLimitPartition.GetFixedWindowLimiter(ClientKey(ctx), _ =>
-        new FixedWindowRateLimiterOptions
-        {
-            PermitLimit = appOptions.AuthRateLimitPerMinute,
-            Window = TimeSpan.FromMinutes(1),
-            QueueLimit = 0
-        }));
-
-    o.AddPolicy("refresh", ctx => RateLimitPartition.GetFixedWindowLimiter(ClientKey(ctx), _ =>
-        new FixedWindowRateLimiterOptions
-        {
-            PermitLimit = Math.Max(1, appOptions.RefreshRateLimitPerMinute),
-            Window = TimeSpan.FromMinutes(1),
-            QueueLimit = 0
-        }));
-
-    o.AddPolicy("otp-request", ctx => RateLimitPartition.GetFixedWindowLimiter(ClientKey(ctx), _ =>
-        new FixedWindowRateLimiterOptions
-        {
-            PermitLimit = Math.Max(1, appOptions.OtpRateLimitPerMinute / 2),
-            Window = TimeSpan.FromMinutes(1),
-            QueueLimit = 0
-        }));
-
-    o.AddPolicy("otp-verify", ctx => RateLimitPartition.GetFixedWindowLimiter(ClientKey(ctx), _ =>
-        new FixedWindowRateLimiterOptions
-        {
-            PermitLimit = Math.Max(1, appOptions.OtpRateLimitPerMinute * 3),
-            Window = TimeSpan.FromMinutes(1),
-            QueueLimit = 0
-        }));
-
-    o.AddPolicy("chat", ctx => RateLimitPartition.GetFixedWindowLimiter(ClientKey(ctx), _ =>
-        new FixedWindowRateLimiterOptions
-        {
-            PermitLimit = appOptions.ChatRateLimitPerMinute,
-            Window = TimeSpan.FromMinutes(1),
-            QueueLimit = 0
-        }));
-
-    o.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(ctx =>
-        RateLimitPartition.GetFixedWindowLimiter(ClientKey(ctx), _ =>
+    o.AddPolicy("auth", ctx =>
+    {
+        var app = AppOptionsFor(ctx);
+        return RateLimitPartition.GetFixedWindowLimiter(ClientKey(ctx), _ =>
             new FixedWindowRateLimiterOptions
             {
-                PermitLimit = appOptions.GlobalRateLimitPerMinute,
+                PermitLimit = app.AuthRateLimitPerMinute,
                 Window = TimeSpan.FromMinutes(1),
                 QueueLimit = 0
-            }));
+            });
+    });
+
+    o.AddPolicy("refresh", ctx =>
+    {
+        var app = AppOptionsFor(ctx);
+        return RateLimitPartition.GetFixedWindowLimiter(ClientKey(ctx), _ =>
+            new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = Math.Max(1, app.RefreshRateLimitPerMinute),
+                Window = TimeSpan.FromMinutes(1),
+                QueueLimit = 0
+            });
+    });
+
+    o.AddPolicy("otp-request", ctx =>
+    {
+        var app = AppOptionsFor(ctx);
+        return RateLimitPartition.GetFixedWindowLimiter(ClientKey(ctx), _ =>
+            new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = Math.Max(1, app.OtpRateLimitPerMinute / 2),
+                Window = TimeSpan.FromMinutes(1),
+                QueueLimit = 0
+            });
+    });
+
+    o.AddPolicy("otp-verify", ctx =>
+    {
+        var app = AppOptionsFor(ctx);
+        return RateLimitPartition.GetFixedWindowLimiter(ClientKey(ctx), _ =>
+            new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = Math.Max(1, app.OtpRateLimitPerMinute * 3),
+                Window = TimeSpan.FromMinutes(1),
+                QueueLimit = 0
+            });
+    });
+
+    o.AddPolicy("chat", ctx =>
+    {
+        var app = AppOptionsFor(ctx);
+        return RateLimitPartition.GetFixedWindowLimiter(ClientKey(ctx), _ =>
+            new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = app.ChatRateLimitPerMinute,
+                Window = TimeSpan.FromMinutes(1),
+                QueueLimit = 0
+            });
+    });
+
+    o.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(ctx =>
+    {
+        var app = AppOptionsFor(ctx);
+        return RateLimitPartition.GetFixedWindowLimiter(ClientKey(ctx), _ =>
+            new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = app.GlobalRateLimitPerMinute,
+                Window = TimeSpan.FromMinutes(1),
+                QueueLimit = 0
+            });
+    });
 });
 
 // ---------------------------------------------------------------- CORS

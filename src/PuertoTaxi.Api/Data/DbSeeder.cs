@@ -5,6 +5,7 @@ using PuertoTaxi.Api.Configuration;
 using PuertoTaxi.Api.Data;
 using PuertoTaxi.Api.Domain;
 using PuertoTaxi.Api.Services;
+using PuertoTaxi.Api.Validation;
 
 namespace PuertoTaxi.Api.Data;
 
@@ -20,6 +21,11 @@ public static class DbSeeder
 
         // ------------------------------ admin ------------------------------
         var adminEmail = options.AdminEmail.Trim().ToLowerInvariant();
+
+        // Si hay una contraseña admin configurada, debe cumplir la política compartida
+        // antes de arrancar/seedear (sin validar una contraseña vacía que se genera).
+        if (!string.IsNullOrWhiteSpace(options.AdminPassword))
+            PasswordPolicy.EnsureValid(options.AdminPassword, "Seed:AdminPassword");
 
         if (!await db.Users.AnyAsync(u => u.Role == UserRole.Admin))
         {

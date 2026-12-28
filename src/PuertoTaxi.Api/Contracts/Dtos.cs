@@ -32,6 +32,8 @@ public sealed record UserDto(
 
 public sealed record UpdateMeRequest(string? FullName);
 
+public sealed record ChangePasswordRequest(string CurrentPassword, string NewPassword);
+
 public sealed record DriverDto(
     Guid Id,
     string FullName,
@@ -193,7 +195,10 @@ public sealed record UpdateDriverRequest(
     string? UnitType,
     string? CurrentZone,
     bool? IsApproved,
-    bool? IsActive);
+    bool? IsActive,
+    string? Password = null);
+
+public sealed record AdminResetPasswordRequest(string NewPassword);
 
 public sealed record AdminStatsDto(
     int Passengers,

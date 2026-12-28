@@ -42,13 +42,11 @@ public sealed class AuthController(
     {
         var (response, error) = await auth.LoginAsync(request, current.Ip, ct);
 
-        if (error == "locked_out")
-            return Problem(statusCode: 423, title: "Cuenta bloqueada temporalmente",
-                detail: "Demasiados intentos fallidos. Intenta de nuevo en 15 minutos.");
-
         if (error is not null)
         {
-            logger.LogInformation("Login fallido para {Email}", request.Email);
+            // Mismo estado y mensaje para correo inexistente, contraseña incorrecta
+            // o cuenta bloqueada: evita enumeración de cuentas y ataques de estado.
+            logger.LogWarning("Intento de inicio de sesión fallido para {Email}", request.Email);
             return Problem(statusCode: 401, title: "Credenciales inválidas",
                 detail: "Correo o contraseña incorrectos.");
         }

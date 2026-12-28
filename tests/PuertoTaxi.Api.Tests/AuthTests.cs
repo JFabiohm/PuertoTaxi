@@ -69,8 +69,20 @@ public class AuthTests(ApiFactory factory) : IntegrationTestBase(factory)
             password = ApiFactory.DriverPassword
         });
 
-        Assert.Equal((HttpStatusCode)423, locked.StatusCode);
+        // Respuesta uniforme 401 (no revela si la cuenta existe o está bloqueada).
+        Assert.Equal(HttpStatusCode.Unauthorized, locked.StatusCode);
+        var body = await locked.Content.ReadAsStringAsync();
+        Assert.Contains("Credenciales inválidas", body);
+        Assert.DoesNotContain("bloqueada", body, StringComparison.OrdinalIgnoreCase);
         Assert.NotNull(driver.Id);
+
+        // El bloqueo interno sigue vigente en la base.
+        var stored = await Factory.WithDbAsync(db => db.Users.AsNoTracking()
+            .Where(u => u.Id == driver.Id)
+            .Select(u => new { u.LockoutEndUtc, u.FailedLoginCount })
+            .SingleAsync());
+        Assert.NotNull(stored.LockoutEndUtc);
+        Assert.True(stored.LockoutEndUtc > DateTime.UtcNow);
     }
 
     [Fact]

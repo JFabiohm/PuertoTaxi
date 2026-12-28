@@ -156,6 +156,15 @@ public sealed class AdminController(
         if (request.IsApproved is not null) user.DriverProfile.IsApproved = request.IsApproved.Value;
         if (request.IsActive is not null) user.IsActive = request.IsActive.Value;
 
+        var passwordChanged = false;
+        if (request.Password is not null)
+        {
+            user.PasswordHash = hasher.HashPassword(user, request.Password);
+            user.FailedLoginCount = 0;
+            user.LockoutEndUtc = null;
+            passwordChanged = true;
+        }
+
         // Un chofer desactivado o no aprobado no debe quedar disponible ni con
         // viajes activos: se libera su estado, se cancelan sus viajes Accepted/
         // InProgress y se revocan sus refresh tokens. Los InProgress también se
@@ -169,18 +178,52 @@ public sealed class AdminController(
 
         var cancelledTripIds = new List<Guid>();
         if (blocked)
-        {
             cancelledTripIds = await CancelActiveTripsAsync(user.Id, ct);
-            await tokens.RevokeAllForUserAsync(user.Id, ct);
-        }
 
-        var detail = cancelledTripIds.Count > 0
-            ? $"viajes cancelados: {string.Join(", ", cancelledTripIds)}"
-            : null;
-        await audit.LogAsync("admin.driver_update", "User", user.Id.ToString(), detail, ct: ct);
+        if (blocked || passwordChanged)
+            await tokens.RevokeAllForUserAsync(user.Id, ct);
+
+        var details = new List<string>();
+        if (cancelledTripIds.Count > 0)
+            details.Add($"viajes cancelados: {string.Join(", ", cancelledTripIds)}");
+        if (passwordChanged)
+            details.Add("contraseña actualizada");
+
+        await audit.LogAsync("admin.driver_update", "User", user.Id.ToString(),
+            details.Count > 0 ? string.Join("; ", details) : null, ct: ct);
         await AuditAndNotifyCancelledTripsAsync(cancelledTripIds, ct);
 
         return Ok(user.ToAdminDriverDto());
+    }
+
+    /// <summary>
+    /// Restablece la contraseña de un chofer o administrador. Los pasajeros
+    /// (cuentas OTP sin contraseña) no son elegibles y se rechazan con 409.
+    /// </summary>
+    [HttpPost("users/{id:guid}/reset-password")]
+    public async Task<IActionResult> ResetPassword(
+        Guid id, AdminResetPasswordRequest request, CancellationToken ct)
+    {
+        var user = await db.Users.SingleOrDefaultAsync(u => u.Id == id, ct);
+        if (user is null) return NotFound();
+
+        if (user.Role == UserRole.Passenger || string.IsNullOrEmpty(user.PasswordHash))
+        {
+            return Problem(statusCode: StatusCodes.Status409Conflict,
+                title: "Usuario sin contraseña",
+                detail: "Solo se puede restablecer la contraseña de choferes y administradores.");
+        }
+
+        user.PasswordHash = hasher.HashPassword(user, request.NewPassword);
+        user.UpdatedAtUtc = DateTime.UtcNow;
+        user.FailedLoginCount = 0;
+        user.LockoutEndUtc = null;
+        await db.SaveChangesAsync(ct);
+
+        await tokens.RevokeAllForUserAsync(user.Id, ct);
+        await audit.LogAsync("admin.password_reset", "User", user.Id.ToString(), ct: ct);
+
+        return NoContent();
     }
 
     /// <summary>Borrado lógico: conserva el histórico de viajes y auditoría.</summary>

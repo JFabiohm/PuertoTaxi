@@ -15,6 +15,16 @@ public sealed class AuthService(
     private const int MaxFailedAttempts = 5;
     private static readonly TimeSpan LockoutWindow = TimeSpan.FromMinutes(15);
 
+    // Hash dummy para que un correo inexistente cueste el mismo PBKDF2 que uno real
+    // y no se pueda enumerar cuentas midiendo tiempos de respuesta.
+    private static readonly User DummyUser = new()
+    {
+        Id = Guid.Empty,
+        Email = "dummy@invalid.local"
+    };
+    private static readonly string DummyPasswordHash =
+        new PasswordHasher<User>().HashPassword(DummyUser, "PuertoTaxi-Dummy-Password-2026!");
+
     public async Task<(AuthResponse? Response, string? Error)> LoginAsync(
         LoginRequest request, string? ip, CancellationToken ct)
     {
@@ -24,21 +34,32 @@ public sealed class AuthService(
             .Include(u => u.DriverProfile)
             .SingleOrDefaultAsync(u => u.Email == email, ct);
 
-        // Respuesta genérica: no revelamos si el correo existe.
+        // Respuesta genérica y mismo costo para no revelar si el correo existe.
         if (user is null || string.IsNullOrEmpty(user.PasswordHash) || !user.IsActive)
+        {
+            hasher.VerifyHashedPassword(DummyUser, DummyPasswordHash, request.Password);
             return (null, "invalid_credentials");
+        }
 
-        if (user.LockoutEndUtc is not null && user.LockoutEndUtc > DateTime.UtcNow)
-            return (null, "locked_out");
+        var now = DateTime.UtcNow;
+        var locked = user.LockoutEndUtc is not null && user.LockoutEndUtc > now;
 
+        // Se verifica siempre contra el hash real (incluso bloqueado) para no
+        // filtrar por tiempo ni por estado de la cuenta.
         var result = hasher.VerifyHashedPassword(user, user.PasswordHash, request.Password);
+
+        if (locked)
+        {
+            // Mismo error genérico que credenciales incorrectas; no se extiende el bloqueo.
+            return (null, "invalid_credentials");
+        }
 
         if (result == PasswordVerificationResult.Failed)
         {
             user.FailedLoginCount++;
             if (user.FailedLoginCount >= MaxFailedAttempts)
             {
-                user.LockoutEndUtc = DateTime.UtcNow.Add(LockoutWindow);
+                user.LockoutEndUtc = now.Add(LockoutWindow);
                 user.FailedLoginCount = 0;
                 logger.LogWarning("Cuenta bloqueada por intentos fallidos: {UserId}", user.Id);
             }

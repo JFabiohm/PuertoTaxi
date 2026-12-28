@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -67,15 +68,6 @@ public sealed class ApiFactory : WebApplicationFactory<Program>
         AuthPermitLimit = authPermitLimit;
         OtpPermitLimit = otpPermitLimit;
         GlobalPermitLimit = globalPermitLimit;
-
-        // Program lee la configuración al construir el host, antes de que
-        // ConfigureAppConfiguration del factory tenga efecto. Las variables de
-        // entorno sí están disponibles desde el primer momento.
-        Environment.SetEnvironmentVariable("App__AuthRateLimitPerMinute", authPermitLimit.ToString());
-        Environment.SetEnvironmentVariable("App__OtpRateLimitPerMinute", otpPermitLimit.ToString());
-        Environment.SetEnvironmentVariable("App__GlobalRateLimitPerMinute", globalPermitLimit.ToString());
-        Environment.SetEnvironmentVariable("App__RefreshRateLimitPerMinute", RefreshPermitLimit.ToString());
-        Environment.SetEnvironmentVariable("App__PendingTripSeconds", "300");
     }
 
     protected override void ConfigureWebHost(IWebHostBuilder builder)
@@ -93,7 +85,8 @@ public sealed class ApiFactory : WebApplicationFactory<Program>
             ["App:AuthRateLimitPerMinute"] = AuthPermitLimit.ToString(),
             ["App:OtpRateLimitPerMinute"] = OtpPermitLimit.ToString(),
             ["App:GlobalRateLimitPerMinute"] = GlobalPermitLimit.ToString(),
-            ["App:RefreshRateLimitPerMinute"] = RefreshPermitLimit.ToString()
+            ["App:RefreshRateLimitPerMinute"] = RefreshPermitLimit.ToString(),
+            ["App:PendingTripSeconds"] = "300"
         }));
 
         builder.ConfigureServices(services =>
@@ -105,6 +98,15 @@ public sealed class ApiFactory : WebApplicationFactory<Program>
                 .ToList();
 
             foreach (var descriptor in toRemove)
+                services.Remove(descriptor);
+
+            // El servicio de mantenimiento no debe correr en pruebas: interfiere
+            // con las migraciones y con viajes/OTP creados por cada test.
+            var maintenance = services
+                .Where(d => d.ServiceType == typeof(IHostedService)
+                         && d.ImplementationType == typeof(MaintenanceService))
+                .ToList();
+            foreach (var descriptor in maintenance)
                 services.Remove(descriptor);
 
             services.AddDbContext<AppDbContext>(o => o.UseSqlServer(ConnectionString));
@@ -126,26 +128,34 @@ public sealed class ApiFactory : WebApplicationFactory<Program>
     {
         var host = base.CreateHost(builder);
 
-        using var scope = host.Services.CreateScope();
-        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-
-        // LocalDB a veces tarda en quedar lista justo después de crearse.
-        for (var attempt = 1; ; attempt++)
+        try
         {
-            try
+            using var scope = host.Services.CreateScope();
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+
+            // SQL Server puede tardar en quedar listo justo después de crearse.
+            for (var attempt = 1; ; attempt++)
             {
-                db.Database.Migrate();
-                break;
+                try
+                {
+                    db.Database.Migrate();
+                    break;
+                }
+                catch (SqlException) when (attempt < 6)
+                {
+                    Thread.Sleep(750);
+                }
             }
-            catch (Microsoft.Data.SqlClient.SqlException) when (attempt < 6)
-            {
-                Thread.Sleep(750);
-            }
+
+            DbSeeder.SeedAsync(scope.ServiceProvider).GetAwaiter().GetResult();
+
+            return host;
         }
-
-        DbSeeder.SeedAsync(scope.ServiceProvider).GetAwaiter().GetResult();
-
-        return host;
+        catch
+        {
+            host.Dispose();
+            throw;
+        }
     }
 
     public CapturingSmsSender Sms => Services.GetRequiredService<CapturingSmsSender>();
@@ -166,22 +176,19 @@ public sealed class ApiFactory : WebApplicationFactory<Program>
 
     public override async ValueTask DisposeAsync()
     {
-        try
-        {
-            await UsingDbDeleteAsync();
-        }
-        catch
-        {
-            // Si la base no se puede borrar (conexiones abiertas), no debe romper la prueba.
-        }
-
+        // Primero se detiene y libera el host de pruebas (servicios y conexiones).
         await base.DisposeAsync();
-    }
 
-    private async Task UsingDbDeleteAsync()
-    {
-        using var scope = Services.CreateScope();
-        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        // Luego se limpian los pools de SQL para que ninguna conexión idle impida
+        // borrar la base PuertoTaxiTests_<guid>.
+        SqlConnection.ClearAllPools();
+
+        var options = new DbContextOptionsBuilder<AppDbContext>()
+            .UseSqlServer(ConnectionString)
+            .Options;
+        await using var db = new AppDbContext(options);
         await db.Database.EnsureDeletedAsync();
+
+        SqlConnection.ClearAllPools();
     }
 }
