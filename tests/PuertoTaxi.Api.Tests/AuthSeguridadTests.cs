@@ -400,7 +400,11 @@ public class AuthSeguridadTests(ApiFactory factory) : IntegrationTestBase(factor
         {
             PhoneNumberId = "123456",
             AccessToken = "token-de-prueba",
-            CentralPhoneNumber = "8888-8888"
+            CentralPhoneNumber = "8888-8888",
+            OtpTemplateName = "puertotaxi_otp",
+            OtpTemplateLanguage = "es",
+            EmergencyTemplateName = "puertotaxi_emergencia",
+            EmergencyTemplateLanguage = "es"
         });
         var sender = new WhatsAppSender(new HttpClient(handler), options, NullLogger<WhatsAppSender>.Instance);
 
@@ -408,13 +412,39 @@ public class AuthSeguridadTests(ApiFactory factory) : IntegrationTestBase(factor
 
         Assert.NotNull(handler.LastBody);
         using (var doc = JsonDocument.Parse(handler.LastBody!))
-            Assert.Equal("+50688888888", doc.RootElement.GetProperty("to").GetString());
+        {
+            var root = doc.RootElement;
+            Assert.Equal("+50688888888", root.GetProperty("to").GetString());
+            Assert.Equal("template", root.GetProperty("type").GetString());
 
-        await sender.SendPassengerEmergencyAsync("prueba", 9.9m, -84.8m, CancellationToken.None);
+            var template = root.GetProperty("template");
+            Assert.Equal("puertotaxi_otp", template.GetProperty("name").GetString());
+            Assert.Equal("es", template.GetProperty("language").GetProperty("code").GetString());
+
+            var component = template.GetProperty("components")[0];
+            Assert.Equal("body", component.GetProperty("type").GetString());
+            Assert.Equal("123456", component.GetProperty("parameters")[0].GetProperty("text").GetString());
+        }
+
+        await sender.SendPassengerEmergencyAsync("prueba de emergencia", 9.9m, -84.8m, CancellationToken.None);
 
         Assert.NotNull(handler.LastBody);
         using (var doc = JsonDocument.Parse(handler.LastBody!))
-            Assert.Equal("+50688888888", doc.RootElement.GetProperty("to").GetString());
+        {
+            var root = doc.RootElement;
+            Assert.Equal("+50688888888", root.GetProperty("to").GetString());
+            Assert.Equal("template", root.GetProperty("type").GetString());
+
+            var template = root.GetProperty("template");
+            Assert.Equal("puertotaxi_emergencia", template.GetProperty("name").GetString());
+            Assert.Equal("es", template.GetProperty("language").GetProperty("code").GetString());
+
+            var component = template.GetProperty("components")[0];
+            Assert.Equal("body", component.GetProperty("type").GetString());
+            var parameters = component.GetProperty("parameters");
+            Assert.Equal("prueba de emergencia", parameters[0].GetProperty("text").GetString());
+            Assert.Equal("https://maps.google.com/?q=9.9,-84.8", parameters[1].GetProperty("text").GetString());
+        }
     }
 
     // ------------------------------------------------------------ Alto #7: refresh atómico

@@ -161,6 +161,20 @@ public sealed record ResolveEmergencyRequest(string? Note);
 
 public sealed record PassengerEmergencyRequest(decimal Latitude, decimal Longitude, string Description);
 
+/// <summary>Vista administrativa de una emergencia de pasajero con su estado de entrega.</summary>
+public sealed record PassengerEmergencyDto(
+    Guid Id,
+    Guid PassengerId,
+    string PassengerPhone,
+    string? PassengerName,
+    string Description,
+    decimal Latitude,
+    decimal Longitude,
+    string DeliveryStatus,
+    string? DeliveryError,
+    DateTime CreatedAtUtc,
+    DateTime? DeliveredAtUtc);
+
 // ============================ ADMIN ============================
 
 public sealed record CreateDriverRequest(
@@ -186,4 +200,5 @@ public sealed record AdminStatsDto(
     int Drivers,
     int ActiveTrips,
     int PendingTrips,
-    int ActiveEmergencies);
+    int ActiveEmergencies,
+    int PassengerEmergenciesLast24h);

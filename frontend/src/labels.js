@@ -70,6 +70,12 @@ const ROLE_LABEL = {
   Admin: 'Administrador',
 }
 
+const EMERGENCY_DELIVERY_STATUS_LABEL = {
+  Pending: 'Pendiente',
+  Sent: 'Enviada',
+  Failed: 'Falló',
+}
+
 export function tripStatusLabel(value) {
   return TRIP_STATUS_LABEL[value] || value || 'Sin estado'
 }
@@ -88,6 +94,16 @@ export function unitTypeLabel(value) {
 
 export function roleLabel(value) {
   return ROLE_LABEL[value] || value || '—'
+}
+
+export function emergencyDeliveryStatusLabel(value) {
+  return EMERGENCY_DELIVERY_STATUS_LABEL[value] || value || 'Pendiente'
+}
+
+export function emergencyDeliveryStatusClass(value) {
+  if (value === 'Sent') return 'status-completed'
+  if (value === 'Failed') return 'status-cancelled'
+  return 'status-pending'
 }
 
 export function tripStatusClass(value) {

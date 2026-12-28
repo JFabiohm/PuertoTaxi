@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json.Serialization;
@@ -35,14 +36,31 @@ public sealed class WhatsAppSender(
         if (!settings.IsConfigured)
             throw new InvalidOperationException("WhatsApp Cloud API no está configurada.");
 
+        // Plantilla aprobada fuera de la ventana de 24 h. Los parámetros del cuerpo
+        // son: {{1}} descripción del pasajero y {{2}} ubicación como enlace de Google
+        // Maps con latitud/longitud formateadas en InvariantCulture (sin coma decimal
+        // local, para que la URL sea válida en cualquier servidor).
+        var latitudeText = latitude.ToString(CultureInfo.InvariantCulture);
+        var longitudeText = longitude.ToString(CultureInfo.InvariantCulture);
+        var location = $"https://maps.google.com/?q={latitudeText},{longitudeText}";
+
         var url = $"https://graph.facebook.com/{settings.GraphApiVersion}/{settings.PhoneNumberId}/messages";
         using var request = new HttpRequestMessage(HttpMethod.Post, url);
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", settings.AccessToken);
-        request.Content = JsonContent.Create(new WhatsAppMessage(
+        request.Content = JsonContent.Create(new WhatsAppTemplateMessage(
             "whatsapp",
             ToE164(settings.CentralPhoneNumber),
-            "text",
-            new WhatsAppText($"EMERGENCIA DE PASAJERO\nDescripción: {description}\nUbicación: https://maps.google.com/?q={latitude.ToString(System.Globalization.CultureInfo.InvariantCulture)},{longitude.ToString(System.Globalization.CultureInfo.InvariantCulture)}")));
+            "template",
+            new WhatsAppTemplate(
+                settings.EmergencyTemplateName,
+                new WhatsAppTemplateLanguage(settings.EmergencyTemplateLanguage),
+                [
+                    new WhatsAppTemplateComponent("body",
+                    [
+                        new WhatsAppTemplateParameter("text", description),
+                        new WhatsAppTemplateParameter("text", location)
+                    ])
+                ])));
 
         using var response = await httpClient.SendAsync(request, ct);
         if (response.IsSuccessStatusCode)
@@ -75,14 +93,6 @@ public sealed class WhatsAppSender(
         logger.LogWarning("WhatsApp Cloud API rechazó el OTP. Código HTTP: {StatusCode}", response.StatusCode);
         throw new HttpRequestException("WhatsApp no pudo enviar el código.", null, response.StatusCode);
     }
-
-    private sealed record WhatsAppMessage(
-        [property: JsonPropertyName("messaging_product")] string MessagingProduct,
-        string To,
-        string Type,
-        WhatsAppText Text);
-
-    private sealed record WhatsAppText(string Body);
 
     private sealed record WhatsAppTemplateMessage(
         [property: JsonPropertyName("messaging_product")] string MessagingProduct,

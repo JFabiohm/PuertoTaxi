@@ -111,6 +111,8 @@ public sealed class WhatsAppOptions
     public string GraphApiVersion { get; set; } = "v23.0";
     public string OtpTemplateName { get; set; } = "puertotaxi_otp";
     public string OtpTemplateLanguage { get; set; } = "es";
+    public string EmergencyTemplateName { get; set; } = "puertotaxi_emergencia";
+    public string EmergencyTemplateLanguage { get; set; } = "es";
 
     public bool IsConfigured =>
         !string.IsNullOrWhiteSpace(PhoneNumberId) &&

@@ -163,6 +163,7 @@ export const api = {
     body: json(emergency),
   }),
   activeEmergencies: () => request('/api/emergency/active'),
+  passengerEmergencies: () => request('/api/emergency/passenger'),
   resolveEmergency: (id, note) => request(`/api/emergency/${id}/resolve`, {
     method: 'POST',
     body: json({ note }),

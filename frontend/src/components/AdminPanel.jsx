@@ -6,6 +6,8 @@ import {
   ZONES,
   driverStatusClass,
   driverStatusLabel,
+  emergencyDeliveryStatusClass,
+  emergencyDeliveryStatusLabel,
   paymentLabel,
   tripStatusClass,
   tripStatusLabel,
@@ -30,6 +32,7 @@ export default function AdminPanel({ execute, section, loading }) {
   const [trips, setTrips] = useState([])
   const [stats, setStats] = useState(null)
   const [emergencies, setEmergencies] = useState([])
+  const [passengerEmergencies, setPassengerEmergencies] = useState([])
   const [loaded, setLoaded] = useState(false)
   const [driverForm, setDriverForm] = useState({ ...emptyDriver })
   const [editingId, setEditingId] = useState(null)
@@ -50,12 +53,20 @@ export default function AdminPanel({ execute, section, loading }) {
   }
 
   async function load() {
-    const [driversResult, passengersResult, tripsResult, statsResult, emergenciesResult] = await Promise.allSettled([
+    const [
+      driversResult,
+      passengersResult,
+      tripsResult,
+      statsResult,
+      emergenciesResult,
+      passengerEmergenciesResult,
+    ] = await Promise.allSettled([
       api.adminDrivers(),
       api.adminPassengers(),
       api.trips(),
       api.adminStats(),
       api.activeEmergencies(),
+      api.passengerEmergencies(),
     ])
 
     if (driversResult.status === 'fulfilled') setDrivers(driversResult.value || [])
@@ -67,12 +78,21 @@ export default function AdminPanel({ execute, section, loading }) {
       emergenciesRef.current = list
       setEmergencies(list)
     }
+    if (passengerEmergenciesResult.status === 'fulfilled') {
+      setPassengerEmergencies(passengerEmergenciesResult.value || [])
+    }
     setLoaded(true)
 
     // Si algún endpoint falla, se conservan los datos de los demás y se
     // muestra el primer error en el aviso global.
-    const failed = [driversResult, passengersResult, tripsResult, statsResult, emergenciesResult]
-      .find((result) => result.status === 'rejected')
+    const failed = [
+      driversResult,
+      passengersResult,
+      tripsResult,
+      statsResult,
+      emergenciesResult,
+      passengerEmergenciesResult,
+    ].find((result) => result.status === 'rejected')
     if (failed) throw failed.reason
   }
 
@@ -233,6 +253,7 @@ export default function AdminPanel({ execute, section, loading }) {
             <Stat label="Peticiones" value={stats.pendingTrips} />
             <Stat label="Viajes activos" value={stats.activeTrips} />
             <Stat label="Emergencias" value={stats.activeEmergencies} />
+            <Stat label="Emerg. pasajeros (24 h)" value={stats.passengerEmergenciesLast24h} />
           </section>
         ) : !loaded ? (
           <p className="empty" role="status">Cargando estadísticas…</p>
@@ -307,33 +328,60 @@ export default function AdminPanel({ execute, section, loading }) {
       )}
 
       {section === 'emergencies' && (
-        <section className="card admin-section">
-          <div className="section-heading">
-            <div>
-              <h2>Emergencias activas</h2>
+        <>
+          <section className="card admin-section">
+            <div className="section-heading">
+              <div>
+                <h2>Emergencias activas</h2>
+              </div>
+              <button type="button" className="outline" onClick={() => execute(load)} disabled={loading}>Actualizar</button>
             </div>
-            <button type="button" className="outline" onClick={() => execute(load)} disabled={loading}>Actualizar</button>
-          </div>
-          <DataTable
-            loading={!loaded}
-            empty="No hay emergencias activas."
-            headers={['Chofer', 'Placa', 'Ubicación', 'Nota', 'Acción']}
-            rows={emergencies.map((emergency) => [
-              emergency.driverName,
-              emergency.driverPlate,
-              `${emergency.latitude}, ${emergency.longitude}`,
-              emergency.note?.trim() || '—',
-              <button
-                type="button"
-                className="secondary small"
-                disabled={loading}
-                onClick={() => resolveEmergency(emergency.id)}
-              >
-                Resolver
-              </button>,
-            ])}
-          />
-        </section>
+            <DataTable
+              loading={!loaded}
+              empty="No hay emergencias activas."
+              headers={['Chofer', 'Placa', 'Ubicación', 'Nota', 'Acción']}
+              rows={emergencies.map((emergency) => [
+                emergency.driverName,
+                emergency.driverPlate,
+                `${emergency.latitude}, ${emergency.longitude}`,
+                emergency.note?.trim() || '—',
+                <button
+                  type="button"
+                  className="secondary small"
+                  disabled={loading}
+                  onClick={() => resolveEmergency(emergency.id)}
+                >
+                  Resolver
+                </button>,
+              ])}
+            />
+          </section>
+
+          <section className="card admin-section">
+            <div className="section-heading">
+              <div>
+                <p className="eyebrow">Reportes de pasajeros</p>
+                <h2>Emergencias de pasajeros</h2>
+                <p className="muted">Últimas emergencias recibidas y su estado de entrega por WhatsApp.</p>
+              </div>
+              <button type="button" className="outline" onClick={() => execute(load)} disabled={loading}>Actualizar</button>
+            </div>
+            <DataTable
+              loading={!loaded}
+              empty="No hay emergencias de pasajeros."
+              headers={['Pasajero', 'Descripción', 'Ubicación', 'Estado', 'Fecha']}
+              rows={passengerEmergencies.map((emergency) => [
+                `${emergency.passengerName?.trim() || 'Pasajero'} · ${emergency.passengerPhone}`,
+                emergency.description,
+                `${emergency.latitude}, ${emergency.longitude}`,
+                <span className={`status ${emergencyDeliveryStatusClass(emergency.deliveryStatus)}`}>
+                  {emergencyDeliveryStatusLabel(emergency.deliveryStatus)}
+                </span>,
+                formatDate(emergency.createdAtUtc),
+              ])}
+            />
+          </section>
+        </>
       )}
 
       {section === 'profile' && (
@@ -527,6 +575,13 @@ export default function AdminPanel({ execute, section, loading }) {
       )}
     </>
   )
+}
+
+function formatDate(value) {
+  if (!value) return '—'
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return '—'
+  return date.toLocaleString('es-CR', { dateStyle: 'short', timeStyle: 'short' })
 }
 
 function Stat({ label, value }) {

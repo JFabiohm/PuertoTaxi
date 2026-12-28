@@ -401,3 +401,53 @@ END;
 
 COMMIT;
 GO
+
+-- Emergencias de pasajeros persistidas antes de avisar por WhatsApp (Lote 4).
+BEGIN TRANSACTION;
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261228220000_PassengerEmergencies'
+)
+BEGIN
+    IF OBJECT_ID(N'[PassengerEmergencies]', N'U') IS NULL
+    BEGIN
+        CREATE TABLE [PassengerEmergencies] (
+            [Id] uniqueidentifier NOT NULL,
+            [PassengerId] uniqueidentifier NOT NULL,
+            [Description] nvarchar(1000) NOT NULL,
+            [Latitude] decimal(9,6) NOT NULL,
+            [Longitude] decimal(9,6) NOT NULL,
+            [CreatedAtUtc] datetime2 NOT NULL,
+            [DeliveryStatus] nvarchar(20) NOT NULL,
+            [DeliveredAtUtc] datetime2 NULL,
+            [DeliveryError] nvarchar(300) NULL,
+            CONSTRAINT [PK_PassengerEmergencies] PRIMARY KEY ([Id]),
+            CONSTRAINT [FK_PassengerEmergencies_Users_PassengerId] FOREIGN KEY ([PassengerId]) REFERENCES [Users] ([Id]) ON DELETE NO ACTION
+        );
+    END;
+
+    IF NOT EXISTS (
+        SELECT * FROM sys.indexes
+        WHERE [name] = N'IX_PassengerEmergencies_CreatedAtUtc'
+          AND [object_id] = OBJECT_ID(N'[PassengerEmergencies]')
+    )
+    BEGIN
+        CREATE INDEX [IX_PassengerEmergencies_CreatedAtUtc] ON [PassengerEmergencies] ([CreatedAtUtc]);
+    END;
+
+    IF NOT EXISTS (
+        SELECT * FROM sys.indexes
+        WHERE [name] = N'IX_PassengerEmergencies_PassengerId_CreatedAtUtc'
+          AND [object_id] = OBJECT_ID(N'[PassengerEmergencies]')
+    )
+    BEGIN
+        CREATE INDEX [IX_PassengerEmergencies_PassengerId_CreatedAtUtc]
+        ON [PassengerEmergencies] ([PassengerId], [CreatedAtUtc]);
+    END;
+
+    INSERT INTO [__EFMigrationsHistory] ([MigrationId], [ProductVersion])
+    VALUES (N'20261228220000_PassengerEmergencies', N'10.0.14');
+END;
+
+COMMIT;
+GO

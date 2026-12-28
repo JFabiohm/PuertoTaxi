@@ -10,6 +10,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
     public DbSet<Trip> Trips => Set<Trip>();
     public DbSet<TripMessage> TripMessages => Set<TripMessage>();
     public DbSet<EmergencyAlert> EmergencyAlerts => Set<EmergencyAlert>();
+    public DbSet<PassengerEmergency> PassengerEmergencies => Set<PassengerEmergency>();
     public DbSet<OtpCode> OtpCodes => Set<OtpCode>();
     public DbSet<RefreshToken> RefreshTokens => Set<RefreshToken>();
     public DbSet<AuditLog> AuditLogs => Set<AuditLog>();
@@ -120,6 +121,25 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
              .WithMany()
              .HasForeignKey(x => x.TripId)
              .OnDelete(DeleteBehavior.SetNull);
+        });
+
+        b.Entity<PassengerEmergency>(e =>
+        {
+            e.ToTable("PassengerEmergencies");
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Description).HasMaxLength(1000).IsRequired();
+            e.Property(x => x.Latitude).HasPrecision(9, 6);
+            e.Property(x => x.Longitude).HasPrecision(9, 6);
+            e.Property(x => x.DeliveryStatus).HasConversion<string>().HasMaxLength(20);
+            e.Property(x => x.DeliveryError).HasMaxLength(300);
+
+            e.HasIndex(x => x.CreatedAtUtc);
+            e.HasIndex(x => new { x.PassengerId, x.CreatedAtUtc });
+
+            e.HasOne(x => x.Passenger)
+             .WithMany()
+             .HasForeignKey(x => x.PassengerId)
+             .OnDelete(DeleteBehavior.Restrict);
         });
 
         b.Entity<OtpCode>(e =>

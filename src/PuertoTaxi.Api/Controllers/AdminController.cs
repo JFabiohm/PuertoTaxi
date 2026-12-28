@@ -236,7 +236,12 @@ public sealed class AdminController(
         var pendingTrips = await db.Trips.CountAsync(
             t => t.Status == TripStatus.Pending && t.ExpiresAtUtc > DateTime.UtcNow, ct);
         var emergencies = await db.EmergencyAlerts.CountAsync(a => a.IsActive, ct);
+        // Métrica elegida: emergencias de pasajeros creadas en las últimas 24 horas.
+        var since = DateTime.UtcNow.AddHours(-24);
+        var passengerEmergenciesLast24h = await db.PassengerEmergencies
+            .CountAsync(e => e.CreatedAtUtc >= since, ct);
 
-        return Ok(new AdminStatsDto(passengers, drivers, activeTrips, pendingTrips, emergencies));
+        return Ok(new AdminStatsDto(
+            passengers, drivers, activeTrips, pendingTrips, emergencies, passengerEmergenciesLast24h));
     }
 }

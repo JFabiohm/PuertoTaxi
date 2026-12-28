@@ -178,6 +178,52 @@ namespace PuertoTaxi.Api.Data.Migrations
                     b.ToTable("EmergencyAlerts", (string)null);
                 });
 
+            modelBuilder.Entity("PuertoTaxi.Api.Domain.PassengerEmergency", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime>("CreatedAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<DateTime?>("DeliveredAtUtc")
+                        .HasColumnType("datetime2");
+
+                    b.Property<string>("DeliveryError")
+                        .HasMaxLength(300)
+                        .HasColumnType("nvarchar(300)");
+
+                    b.Property<string>("DeliveryStatus")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<string>("Description")
+                        .IsRequired()
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<decimal>("Latitude")
+                        .HasPrecision(9, 6)
+                        .HasColumnType("decimal(9,6)");
+
+                    b.Property<decimal>("Longitude")
+                        .HasPrecision(9, 6)
+                        .HasColumnType("decimal(9,6)");
+
+                    b.Property<Guid>("PassengerId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CreatedAtUtc");
+
+                    b.HasIndex("PassengerId", "CreatedAtUtc");
+
+                    b.ToTable("PassengerEmergencies", (string)null);
+                });
+
             modelBuilder.Entity("PuertoTaxi.Api.Domain.OtpCode", b =>
                 {
                     b.Property<Guid>("Id")
@@ -216,6 +262,17 @@ namespace PuertoTaxi.Api.Data.Migrations
                     b.HasIndex("Phone", "CreatedAtUtc");
 
                     b.ToTable("OtpCodes", (string)null);
+                });
+
+            modelBuilder.Entity("PuertoTaxi.Api.Domain.PassengerEmergency", b =>
+                {
+                    b.HasOne("PuertoTaxi.Api.Domain.User", "Passenger")
+                        .WithMany()
+                        .HasForeignKey("PassengerId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Passenger");
                 });
 
             modelBuilder.Entity("PuertoTaxi.Api.Domain.RefreshToken", b =>

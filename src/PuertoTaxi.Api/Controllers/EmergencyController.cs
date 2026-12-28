@@ -24,23 +24,105 @@ public sealed class EmergencyController(
     AuditService audit,
     ILogger<EmergencyController> logger) : ControllerBase
 {
+    private const int MaxDeliveryErrorLength = 300;
+    private const string UnconfiguredChannelError = "Canal de WhatsApp no configurado";
+    private const string DeliveryFailureError = "No se pudo enviar la emergencia por WhatsApp.";
+    private const string CallEmergencyDetail = "Llama al 9-1-1.";
+
     [HttpPost("passenger")]
     [Authorize(Policy = Policies.PassengerOnly)]
     public async Task<IActionResult> Passenger(PassengerEmergencyRequest request, CancellationToken ct)
     {
-        // Sin canal configurado no podemos afirmar que la central recibió el aviso.
+        var passengerId = current.RequireId();
+        var description = request.Description.Trim();
+
+        // Primero se guarda el reporte y su auditoría: aunque luego falle el
+        // canal de WhatsApp, la central debe poder verlo en el panel admin.
+        var emergency = new PassengerEmergency
+        {
+            PassengerId = passengerId,
+            Description = description,
+            Latitude = request.Latitude,
+            Longitude = request.Longitude
+        };
+
+        db.PassengerEmergencies.Add(emergency);
+        await db.SaveChangesAsync(ct);
+        await audit.LogAsync("passenger.emergency.created", "PassengerEmergency",
+            emergency.Id.ToString(), ct: ct);
+
         if (!whatsapp.IsConfigured)
         {
-            logger.LogError("Emergencia de pasajero sin canal de WhatsApp configurado.");
-            return Problem(statusCode: 503, title: "Emergencia no disponible",
-                detail: "El canal de emergencia no está configurado. Llama al 9-1-1.");
+            logger.LogError("Emergencia de pasajero {EmergencyId} sin canal de WhatsApp configurado.",
+                emergency.Id);
+
+            emergency.DeliveryStatus = EmergencyDeliveryStatus.Failed;
+            emergency.DeliveryError = UnconfiguredChannelError;
+            await db.SaveChangesAsync(ct);
+            await audit.LogAsync("passenger.emergency.failed", "PassengerEmergency",
+                emergency.Id.ToString(), UnconfiguredChannelError, ct);
+
+            return Problem(statusCode: StatusCodes.Status503ServiceUnavailable,
+                title: "Emergencia no disponible",
+                detail: $"El canal de emergencia no está configurado. {CallEmergencyDetail}");
         }
 
-        await whatsapp.SendPassengerEmergencyAsync(
-            request.Description.Trim(), request.Latitude, request.Longitude, ct);
+        try
+        {
+            await whatsapp.SendPassengerEmergencyAsync(
+                description, request.Latitude, request.Longitude, ct);
 
-        await audit.LogAsync("passenger.emergency.whatsapp", "Passenger", current.RequireId().ToString(), ct: ct);
-        return Ok(new { sent = true });
+            emergency.DeliveryStatus = EmergencyDeliveryStatus.Sent;
+            emergency.DeliveredAtUtc = DateTime.UtcNow;
+            emergency.DeliveryError = null;
+            await db.SaveChangesAsync(ct);
+            await audit.LogAsync("passenger.emergency.sent", "PassengerEmergency",
+                emergency.Id.ToString(), ct: ct);
+
+            // Se conserva `sent` por compatibilidad con el frontend actual.
+            return Ok(new { sent = true, emergencyId = emergency.Id });
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "No se pudo enviar la emergencia de pasajero {EmergencyId} por WhatsApp.",
+                emergency.Id);
+
+            // Se usa un mensaje genérico para no filtrar tokens, URLs ni detalles
+            // internos del proveedor al campo visible del panel admin.
+            var deliveryError = TruncateDeliveryError(DeliveryFailureError);
+            emergency.DeliveryStatus = EmergencyDeliveryStatus.Failed;
+            emergency.DeliveryError = deliveryError;
+            await db.SaveChangesAsync(CancellationToken.None);
+            await audit.LogAsync("passenger.emergency.failed", "PassengerEmergency",
+                emergency.Id.ToString(), deliveryError, CancellationToken.None);
+
+            return Problem(statusCode: StatusCodes.Status502BadGateway,
+                title: "Emergencia no enviada",
+                detail: $"No se pudo avisar a la central por WhatsApp. La emergencia quedó registrada. {CallEmergencyDetail}");
+        }
+    }
+
+    /// <summary>Emergencias de pasajeros recientes (solo central/admin).</summary>
+    [HttpGet("passenger")]
+    [Authorize(Policy = Policies.AdminOnly)]
+    public async Task<ActionResult<IReadOnlyList<PassengerEmergencyDto>>> PassengerList(
+        CancellationToken ct, [FromQuery] int take = 100)
+    {
+        take = Math.Clamp(take, 1, 100);
+
+        var emergencies = await db.PassengerEmergencies.AsNoTracking()
+            .Include(e => e.Passenger)
+            .OrderByDescending(e => e.CreatedAtUtc)
+            .Take(take)
+            .ToListAsync(ct);
+
+        return Ok(emergencies.Select(e => e.ToPassengerEmergencyDto()).ToList());
+    }
+
+    private static string TruncateDeliveryError(string value)
+    {
+        var clean = new string(value.Where(c => !char.IsControl(c)).ToArray());
+        return clean.Length <= MaxDeliveryErrorLength ? clean : clean[..MaxDeliveryErrorLength];
     }
 
     /// <summary>Botón de pánico (10-33). Solo un chofer puede dispararlo.</summary>

@@ -40,12 +40,30 @@ public sealed class ApiFactory : WebApplicationFactory<Program>
     public const string AdminPassword = "Admin.12345";
     public const string DriverPassword = "Chofer.12345";
 
-    public ApiFactory() : this(10_000, 10_000, 100_000)
+    private readonly IWhatsAppSender? _whatsappOverride;
+
+    public ApiFactory() : this(10_000, 10_000, 100_000, whatsappOverride: null)
     {
     }
 
     internal ApiFactory(int authPermitLimit, int otpPermitLimit, int globalPermitLimit)
+        : this(authPermitLimit, otpPermitLimit, globalPermitLimit, whatsappOverride: null)
     {
+    }
+
+    /// <summary>Factory con un IWhatsAppSender falso para probar envíos exitosos/fallidos.</summary>
+    internal ApiFactory(IWhatsAppSender whatsappOverride)
+        : this(10_000, 10_000, 100_000, whatsappOverride)
+    {
+    }
+
+    private ApiFactory(
+        int authPermitLimit,
+        int otpPermitLimit,
+        int globalPermitLimit,
+        IWhatsAppSender? whatsappOverride)
+    {
+        _whatsappOverride = whatsappOverride;
         AuthPermitLimit = authPermitLimit;
         OtpPermitLimit = otpPermitLimit;
         GlobalPermitLimit = globalPermitLimit;
@@ -90,6 +108,17 @@ public sealed class ApiFactory : WebApplicationFactory<Program>
                 services.Remove(descriptor);
 
             services.AddDbContext<AppDbContext>(o => o.UseSqlServer(ConnectionString));
+
+            if (_whatsappOverride is not null)
+            {
+                var whatsappDescriptors = services
+                    .Where(d => d.ServiceType == typeof(IWhatsAppSender))
+                    .ToList();
+                foreach (var descriptor in whatsappDescriptors)
+                    services.Remove(descriptor);
+
+                services.AddSingleton(_whatsappOverride);
+            }
         });
     }
 

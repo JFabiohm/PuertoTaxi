@@ -69,6 +69,19 @@ public static class DtoMapper
         a.Note,
         a.ResolutionNote);
 
+    public static PassengerEmergencyDto ToPassengerEmergencyDto(this PassengerEmergency e) => new(
+        e.Id,
+        e.PassengerId,
+        e.Passenger?.Phone ?? string.Empty,
+        e.Passenger?.FullName,
+        e.Description,
+        e.Latitude,
+        e.Longitude,
+        e.DeliveryStatus.ToString(),
+        e.DeliveryError,
+        e.CreatedAtUtc,
+        e.DeliveredAtUtc);
+
     public static AdminDriverDto ToAdminDriverDto(this User u) => new(
         u.Id,
         u.FullName ?? string.Empty,

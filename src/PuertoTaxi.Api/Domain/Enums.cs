@@ -34,3 +34,10 @@ public enum MessageSenderRole
     Passenger = 0,
     Driver = 1
 }
+
+public enum EmergencyDeliveryStatus
+{
+    Pending = 0,
+    Sent = 1,
+    Failed = 2
+}
