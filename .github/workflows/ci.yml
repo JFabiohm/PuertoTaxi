@@ -1,0 +1,119 @@
+name: CI — build y tests
+
+# Verificación determinista (sin IA) en cada PR y push a master:
+# - Backend .NET 10 compilado contra un SQL Server 2022 efímero de GitHub Actions.
+# - Tests de integración reales (PUERTOTAXI_TEST_DB_TEMPLATE apunta SOLO al contenedor del job).
+# - Build de producción del frontend React + Vite.
+# Nunca toca Somee: los contenedores de servicios viven solo durante este job.
+
+on:
+  pull_request:
+    branches: [master]
+  push:
+    branches: [master]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  DOTNET_VERSION: "10.0.x"
+  NODE_VERSION: "22"
+  # Contraseña exclusiva del contenedor temporal del runner (cumple complejidad SQL Server).
+  SQL_SA_PASSWORD: "PuertoTaxi.CI_2026!"
+
+jobs:
+  backend:
+    name: Backend .NET 10 + SQL Server (tests)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+
+    services:
+      sqlserver:
+        image: mcr.microsoft.com/mssql/server:2022-latest
+        ports:
+          - 1433:1433
+        env:
+          ACCEPT_EULA: Y
+          MSSQL_SA_PASSWORD: ${{ env.SQL_SA_PASSWORD }}
+
+    steps:
+      - name: Checkout del código
+        uses: actions/checkout@v4
+
+      - name: Esperar a que SQL Server acepte conexiones en 1433
+        run: |
+          echo "Esperando a SQL Server efímero del job..."
+          for i in $(seq 1 60); do
+            if (echo > /dev/tcp/127.0.0.1/1433) 2>/dev/null; then
+              # El puerto abre unos segundos antes de que el login SA esté listo.
+              sleep 12
+              echo "SQL Server disponible en 127.0.0.1:1433"
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "::error::SQL Server no respondió en 1433 dentro del tiempo límite"
+          exit 1
+
+      - name: Instalar SDK de .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: ${{ env.DOTNET_VERSION }}
+
+      - name: Restaurar paquetes NuGet
+        run: dotnet restore PuertoTaxi.slnx
+
+      - name: Compilar solución (Release)
+        run: dotnet build PuertoTaxi.slnx --configuration Release --no-restore --nologo
+
+      - name: Ejecutar tests de integración (xUnit + SQL Server)
+        env:
+          PUERTOTAXI_TEST_DB_TEMPLATE: Server=127.0.0.1,1433;Database={db};User Id=sa;Password=${{ env.SQL_SA_PASSWORD }};TrustServerCertificate=True;Encrypt=False
+        run: |
+          dotnet test PuertoTaxi.slnx \
+            --configuration Release \
+            --no-build \
+            --nologo \
+            --logger "trx;LogFileName=resultados-backend.trx" \
+            --results-directory TestResults \
+            --collect:"XPlat Code Coverage"
+
+      - name: Publicar resultados y cobertura como artefacto
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: resultados-backend-${{ github.run_id }}
+          path: TestResults
+          retention-days: 7
+          if-no-files-found: ignore
+
+  frontend:
+    name: Frontend React + Vite (build)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    defaults:
+      run:
+        working-directory: frontend
+
+    steps:
+      - name: Checkout del código
+        uses: actions/checkout@v4
+
+      - name: Configurar Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Instalar dependencias (npm ci)
+        run: npm ci
+
+      - name: Compilar frontend para producción
+        run: npm run build

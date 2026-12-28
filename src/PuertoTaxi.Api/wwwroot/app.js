@@ -131,15 +131,39 @@ function tripCard(trip, actions = []) {
 }
 
 function position() {
-  const fallback = { latitude: 9.9763, longitude: -84.8384 }; // Puntarenas centro
-  return new Promise((resolve) => {
-    if (!navigator.geolocation) return resolve(fallback);
+  if (!navigator.geolocation) {
+    return Promise.reject(new Error('No se pudo obtener tu ubicación.'));
+  }
+  return new Promise((resolve, reject) => {
     navigator.geolocation.getCurrentPosition(
       (pos) => resolve({ latitude: pos.coords.latitude, longitude: pos.coords.longitude }),
-      () => resolve(fallback),
-      { timeout: 5000, maximumAge: 30000 },
+      () => reject(new Error('No se pudo obtener tu ubicación.')),
+      { enableHighAccuracy: true, timeout: 10000, maximumAge: 30000 },
     );
   });
+}
+
+function isUsablePosition({ latitude, longitude }) {
+  const inRange = Number.isFinite(latitude) && Number.isFinite(longitude)
+    && latitude >= -90 && latitude <= 90
+    && longitude >= -180 && longitude <= 180;
+  const notSentinel = !(latitude === 0 && longitude === 0);
+  return inRange && notSentinel;
+}
+
+// Las alertas de emergencia nunca inventan coordenadas: si falla el GPS o la
+// posición es inválida, se rechaza con un mensaje que recuerda llamar al 9-1-1.
+async function emergencyPosition() {
+  let pos;
+  try {
+    pos = await position();
+  } catch {
+    throw new Error('No se pudo obtener tu ubicación. Llama al 9-1-1.');
+  }
+  if (!isUsablePosition(pos)) {
+    throw new Error('No se pudo obtener tu ubicación. Llama al 9-1-1.');
+  }
+  return pos;
 }
 
 /* --------------------------------------------------------------------- API */
@@ -402,7 +426,7 @@ async function cancelTrip(id) {
 async function passengerSos(trip) {
   if (!confirm('¿Enviar una alerta de emergencia a la central?')) return;
   try {
-    const pos = await position();
+    const pos = await emergencyPosition();
     await api('/emergency/passenger', {
       method: 'POST',
       body: {
@@ -451,6 +475,7 @@ function initDriver() {
   $('d-locate').addEventListener('click', async () => {
     try {
       const pos = await position();
+      if (!isUsablePosition(pos)) throw new Error('No se pudo obtener tu ubicación.');
       await api('/drivers/me/location', { method: 'PATCH', body: pos });
       toast('Ubicación actualizada');
     } catch (error) {
@@ -461,7 +486,7 @@ function initDriver() {
   $('d-sos').addEventListener('click', async () => {
     if (!confirm('¿Enviar la alerta 10-33 a la central?')) return;
     try {
-      const pos = await position();
+      const pos = await emergencyPosition();
       await api('/emergency', {
         method: 'POST',
         body: {
@@ -595,7 +620,7 @@ async function completeTrip(id) {
 async function sosTrip() {
   if (!confirm('¿Enviar la alerta 10-33 a la central?')) return;
   try {
-    const pos = await position();
+    const pos = await emergencyPosition();
     await api('/emergency', {
       method: 'POST',
       body: {

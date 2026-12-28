@@ -346,3 +346,38 @@ END;
 COMMIT;
 GO
 
+
+-- Una sola alerta activa por chofer (índice único filtrado) en lugar del
+-- índice no único de DriverId. Las alertas resueltas se conservan como historial.
+BEGIN TRANSACTION;
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261228203448_UniqueActiveEmergencyAlert'
+)
+BEGIN
+    IF EXISTS (
+        SELECT * FROM sys.indexes
+        WHERE [name] = N'IX_EmergencyAlerts_DriverId'
+          AND [object_id] = OBJECT_ID(N'[EmergencyAlerts]')
+    )
+    BEGIN
+        DROP INDEX [IX_EmergencyAlerts_DriverId] ON [EmergencyAlerts];
+    END;
+
+    IF NOT EXISTS (
+        SELECT * FROM sys.indexes
+        WHERE [name] = N'UX_EmergencyAlerts_DriverId_Active'
+          AND [object_id] = OBJECT_ID(N'[EmergencyAlerts]')
+    )
+    BEGIN
+        CREATE UNIQUE INDEX [UX_EmergencyAlerts_DriverId_Active]
+        ON [EmergencyAlerts] ([DriverId])
+        WHERE [IsActive] = 1;
+    END;
+
+    INSERT INTO [__EFMigrationsHistory] ([MigrationId], [ProductVersion])
+    VALUES (N'20261228203448_UniqueActiveEmergencyAlert', N'10.0.14');
+END;
+
+COMMIT;
+GO

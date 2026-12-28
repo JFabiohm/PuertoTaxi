@@ -116,6 +116,10 @@ public sealed class CreateEmergencyValidator : AbstractValidator<CreateEmergency
     {
         RuleFor(x => x.Latitude).InclusiveBetween(-90m, 90m);
         RuleFor(x => x.Longitude).InclusiveBetween(-180m, 180m);
+        // (0,0) es la coordenada centinela del frontend antiguo: no es una ubicación real.
+        RuleFor(x => x)
+            .Must(x => !(x.Latitude == 0m && x.Longitude == 0m))
+            .WithMessage("La ubicación no es válida. Activa el GPS e intenta de nuevo.");
         RuleFor(x => x.Note).MaximumLength(300).Must(Text.NoControlChars).When(x => x.Note is not null);
     }
 }

@@ -11,7 +11,7 @@ const FOCUSABLE_SELECTOR = [
 
 // Modal accesible reutilizable: cierra con Esc o clic en el fondo, atrapa el
 // foco dentro del diálogo y devuelve el foco al elemento anterior al cerrar.
-export default function Modal({ labelledBy, role = 'dialog', onClose, className = '', children }) {
+export default function Modal({ labelledBy, describedBy, role = 'dialog', onClose, className = '', children }) {
   const dialogRef = useRef(null)
   const onCloseRef = useRef(onClose)
 
@@ -91,6 +91,7 @@ export default function Modal({ labelledBy, role = 'dialog', onClose, className 
         role={role}
         aria-modal="true"
         aria-labelledby={labelledBy}
+        aria-describedby={describedBy}
         tabIndex={-1}
       >
         {children}

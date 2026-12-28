@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using PuertoTaxi.Api.Contracts;
 using PuertoTaxi.Api.Data;
@@ -49,48 +50,117 @@ public sealed class EmergencyController(
     {
         var me = current.RequireId();
 
-        // Idempotente: si ya hay una alerta activa de este chofer, devolvemos esa.
+        // Idempotente: si ya hay una alerta activa de este chofer, se actualiza
+        // esa misma fila en lugar de crear otra (o devolver una ubicación vieja).
         var existing = await db.EmergencyAlerts
             .Include(a => a.Driver).ThenInclude(d => d.DriverProfile)
             .Where(a => a.DriverId == me && a.IsActive)
             .OrderByDescending(a => a.CreatedAtUtc)
             .FirstOrDefaultAsync(ct);
 
-        if (existing is not null)
-            return Ok(existing.ToEmergencyDto());
+        // Validar el viaje explícito antes de crear o actualizar nada.
+        var tripId = request.TripId;
 
-        if (request.TripId is not null)
+        if (tripId is not null)
         {
             var ownsTrip = await db.Trips.AnyAsync(
-                t => t.Id == request.TripId && t.DriverId == me &&
+                t => t.Id == tripId && t.DriverId == me &&
                      (t.Status == TripStatus.Accepted || t.Status == TripStatus.InProgress), ct);
 
             if (!ownsTrip)
                 return Problem(statusCode: 400, title: "Viaje inválido",
                     detail: "Solo puedes asociar un viaje que estés atendiendo.");
         }
+        else
+        {
+            // Sin viaje explícito, asociamos el viaje activo más reciente del chofer
+            // (si existe), también cuando se actualiza una alerta ya activa.
+            tripId = await db.Trips
+                .Where(t => t.DriverId == me &&
+                            (t.Status == TripStatus.Accepted || t.Status == TripStatus.InProgress))
+                .OrderByDescending(t => t.AcceptedAtUtc)
+                .ThenByDescending(t => t.CreatedAtUtc)
+                .Select(t => (Guid?)t.Id)
+                .FirstOrDefaultAsync(ct);
+        }
+
+        if (existing is not null)
+            return Ok(await UpdateExistingAsync(existing, tripId, request, ct));
 
         var alert = new EmergencyAlert
         {
             DriverId = me,
-            TripId = request.TripId,
+            TripId = tripId,
             Latitude = request.Latitude,
             Longitude = request.Longitude,
             Note = request.Note?.Trim()
         };
 
         db.EmergencyAlerts.Add(alert);
+        try
+        {
+            await db.SaveChangesAsync(ct);
+
+            var loaded = await db.EmergencyAlerts.AsNoTracking()
+                .Include(a => a.Driver).ThenInclude(d => d.DriverProfile)
+                .SingleAsync(a => a.Id == alert.Id, ct);
+
+            var emergency = loaded.ToEmergencyDto();
+            await audit.LogAsync("emergency.trigger", "EmergencyAlert", alert.Id.ToString(), ct: ct);
+            await realtime.EmergencyCreatedAsync(emergency, ct);
+
+            return Ok(emergency);
+        }
+        catch (DbUpdateException ex) when (IsUniqueActiveAlertViolation(ex))
+        {
+            // Otra activación simultánea del mismo chofer ganó la inserción.
+            // Soltamos el tracker, re-leemos la alerta activa ganadora y le
+            // aplicamos los datos de esta solicitud (misma fila/Id, una sola activa).
+            db.ChangeTracker.Clear();
+
+            var winner = await db.EmergencyAlerts
+                .Include(a => a.Driver).ThenInclude(d => d.DriverProfile)
+                .Where(a => a.DriverId == me && a.IsActive)
+                .OrderByDescending(a => a.CreatedAtUtc)
+                .FirstOrDefaultAsync(ct);
+
+            if (winner is null) throw;
+
+            return Ok(await UpdateExistingAsync(winner, tripId, request, ct));
+        }
+    }
+
+    private async Task<EmergencyDto> UpdateExistingAsync(
+        EmergencyAlert alert,
+        Guid? tripId,
+        CreateEmergencyRequest request,
+        CancellationToken ct)
+    {
+        alert.TripId = tripId;
+        alert.Latitude = request.Latitude;
+        alert.Longitude = request.Longitude;
+        if (request.Note is not null)
+            alert.Note = request.Note.Trim();
+
         await db.SaveChangesAsync(ct);
 
-        var loaded = await db.EmergencyAlerts.AsNoTracking()
-            .Include(a => a.Driver).ThenInclude(d => d.DriverProfile)
-            .SingleAsync(a => a.Id == alert.Id, ct);
+        var updated = alert.ToEmergencyDto();
+        await audit.LogAsync("emergency.update", "EmergencyAlert", alert.Id.ToString(), ct: ct);
+        // La central recibe la alerta actualizada (mismo Id) para refrescar la ubicación.
+        await realtime.EmergencyCreatedAsync(updated, ct);
 
-        var emergency = loaded.ToEmergencyDto();
-        await audit.LogAsync("emergency.trigger", "EmergencyAlert", alert.Id.ToString(), ct: ct);
-        await realtime.EmergencyCreatedAsync(emergency, ct);
+        return updated;
+    }
 
-        return Ok(emergency);
+    private static bool IsUniqueActiveAlertViolation(DbUpdateException ex)
+    {
+        // 2601: clave duplicada en índice único; 2627: restricción UNIQUE/PRIMARY KEY.
+        for (Exception? inner = ex.InnerException; inner is not null; inner = inner.InnerException)
+        {
+            if (inner is SqlException sql && sql.Number is 2601 or 2627)
+                return true;
+        }
+        return false;
     }
 
     [HttpGet("active")]

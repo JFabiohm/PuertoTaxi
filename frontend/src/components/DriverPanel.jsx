@@ -12,6 +12,7 @@ export default function DriverPanel({ user, execute, section, loading }) {
   const [status, setStatus] = useState(user.driver?.status || 'Offline')
   const [price, setPrice] = useState({})
   const [popup, setPopup] = useState(null)
+  const [confirmEmergency, setConfirmEmergency] = useState(false)
 
   async function load() {
     try {
@@ -101,12 +102,61 @@ export default function DriverPanel({ user, execute, section, loading }) {
     })
   }
 
-  async function triggerEmergency() {
-    await runAction(async () => {
-      // Pendiente de coordinación con backend: hoy la alerta se envía con
-      // coordenadas 0,0 desde el botón 10-33.
-      await api.triggerEmergency({ latitude: 0, longitude: 0, note: 'Alerta activada desde el panel' })
-      setPopup({ title: '10-33 activado', message: 'La alerta fue enviada a la central.' })
+  // Obtiene la ubicación real del dispositivo como Promesa; nunca inventa coordenadas.
+  function requestEmergencyLocation() {
+    if (!navigator.geolocation) {
+      return Promise.reject(new Error('No se pudo obtener tu ubicación. Llama al 9-1-1.'))
+    }
+
+    return new Promise((resolve, reject) => {
+      navigator.geolocation.getCurrentPosition(
+        (position) => resolve({
+          latitude: position.coords.latitude,
+          longitude: position.coords.longitude,
+        }),
+        () => reject(new Error('No se pudo obtener tu ubicación. Llama al 9-1-1.')),
+        { enableHighAccuracy: true, timeout: 10000 },
+      )
+    })
+  }
+
+  function isValidEmergencyLocation({ latitude, longitude }) {
+    const inRange = Number.isFinite(latitude) && Number.isFinite(longitude)
+      && latitude >= -90 && latitude <= 90
+      && longitude >= -180 && longitude <= 180
+    const notSentinel = !(latitude === 0 && longitude === 0)
+    return inRange && notSentinel
+  }
+
+  // Confirmado por el chofer: pide GPS real y recién entonces envía la alerta.
+  async function sendEmergency() {
+    setConfirmEmergency(false)
+
+    await execute(async () => {
+      const location = await requestEmergencyLocation()
+      if (!isValidEmergencyLocation(location)) {
+        throw new Error('No se pudo obtener tu ubicación. Llama al 9-1-1.')
+      }
+
+      // Sin tripId: el backend asocia por consulta fresca el viaje activo del
+      // chofer (o null). Evita enviar un viaje obsoleto desde `mine`.
+      try {
+        await api.triggerEmergency({
+          latitude: location.latitude,
+          longitude: location.longitude,
+          tripId: null,
+          note: 'Alerta activada desde el panel',
+        })
+      } catch (reason) {
+        const base = (reason?.message || 'No se pudo enviar la alerta.').trim()
+        const message = base.includes('9-1-1') ? base : `${base} Llama al 9-1-1.`
+        throw new Error(message)
+      }
+
+      setPopup({
+        title: '10-33 activado',
+        message: 'La alerta fue enviada a la central con tu ubicación actual.',
+      })
     })
   }
 
@@ -145,7 +195,12 @@ export default function DriverPanel({ user, execute, section, loading }) {
             <button type="button" className="outline" disabled={loading} onClick={useLocation}>
               Actualizar ubicación
             </button>
-            <button type="button" className="danger" disabled={loading} onClick={triggerEmergency}>
+            <button
+              type="button"
+              className="danger"
+              disabled={loading}
+              onClick={() => setConfirmEmergency(true)}
+            >
               Activar 10-33
             </button>
           </div>
@@ -198,6 +253,47 @@ export default function DriverPanel({ user, execute, section, loading }) {
           onStart={(trip) => runAction(() => api.startTrip(trip.id))}
           onComplete={completeTrip}
         />
+      )}
+
+      {confirmEmergency && (
+        <Modal
+          role="alertdialog"
+          labelledBy="emergency-confirm-title"
+          describedBy="emergency-confirm-desc"
+          className="alert-modal"
+          onClose={() => setConfirmEmergency(false)}
+        >
+          <div className="modal-header">
+            <div>
+              <p className="eyebrow">Emergencia 10-33</p>
+              <h2 id="emergency-confirm-title">¿Activar 10-33?</h2>
+            </div>
+            <button
+              type="button"
+              className="modal-close"
+              aria-label="Cerrar"
+              onClick={() => setConfirmEmergency(false)}
+            >
+              ×
+            </button>
+          </div>
+          <p id="emergency-confirm-desc" className="muted">
+            Se enviará una emergencia real a la central con tu ubicación actual.
+          </p>
+          <div className="button-row">
+            <button
+              type="button"
+              className="outline"
+              data-autofocus
+              onClick={() => setConfirmEmergency(false)}
+            >
+              Cancelar
+            </button>
+            <button type="button" className="danger" disabled={loading} onClick={sendEmergency}>
+              Sí, activar 10-33
+            </button>
+          </div>
+        </Modal>
       )}
 
       {popup && (

@@ -105,6 +105,10 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
             e.Property(x => x.Longitude).HasPrecision(9, 6);
             e.Property(x => x.Note).HasMaxLength(300);
             e.HasIndex(x => new { x.IsActive, x.CreatedAtUtc });
+            // Una sola alerta activa por chofer; el filtro permite conservar el historial resuelto.
+            e.HasIndex(x => x.DriverId, "UX_EmergencyAlerts_DriverId_Active")
+                .IsUnique()
+                .HasFilter("[IsActive] = 1");
 
             e.HasOne(x => x.Driver)
              .WithMany()

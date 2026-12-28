@@ -163,11 +163,13 @@ namespace PuertoTaxi.Api.Data.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("DriverId");
-
                     b.HasIndex("TripId");
 
                     b.HasIndex("IsActive", "CreatedAtUtc");
+
+                    b.HasIndex(new[] { "DriverId" }, "UX_EmergencyAlerts_DriverId_Active")
+                        .IsUnique()
+                        .HasFilter("[IsActive] = 1");
 
                     b.ToTable("EmergencyAlerts", (string)null);
                 });
