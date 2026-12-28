@@ -291,4 +291,48 @@ public class EmergencyGpsTests(ApiFactory factory) : IntegrationTestBase(factory
         var alert = await ReadAsync<EmergencyDto>(res);
         Assert.Equal(newerTrip.Id, alert.TripId);
     }
+
+    [Fact]
+    public async Task Resolver_y_volver_a_activar_deja_alerta_activa_coherente()
+    {
+        var (driver, driverDto, _) = await NewDriverAsync();
+        var admin = await AdminClientAsync();
+
+        var firstRes = await driver.PostAsJsonAsync("/api/emergency", new
+        {
+            latitude = 9.976m,
+            longitude = -84.838m,
+            note = "Primer aviso"
+        });
+        firstRes.EnsureSuccessStatusCode();
+        var first = await ReadAsync<EmergencyDto>(firstRes);
+
+        var resolved = await admin.PostAsJsonAsync(
+            $"/api/emergency/{first.Id}/resolve", new { note = "Atendida" });
+        Assert.Equal(HttpStatusCode.NoContent, resolved.StatusCode);
+
+        var secondRes = await driver.PostAsJsonAsync("/api/emergency", new
+        {
+            latitude = 10.001m,
+            longitude = -84.900m,
+            note = "Reactivación"
+        });
+        secondRes.EnsureSuccessStatusCode();
+        var second = await ReadAsync<EmergencyDto>(secondRes);
+
+        Assert.True(second.IsActive);
+        Assert.Null(second.ResolvedAtUtc);
+        Assert.Null(second.ResolutionNote);
+
+        var active = await admin.GetFromJsonAsync<List<EmergencyDto>>("/api/emergency/active");
+        Assert.Contains(active!, a => a.Id == second.Id && a.IsActive);
+        Assert.DoesNotContain(active!, a => a.Id == first.Id);
+
+        var persisted = await Factory.WithDbAsync(db =>
+            db.EmergencyAlerts.AsNoTracking().Where(a => a.DriverId == driverDto.Id).ToListAsync());
+        Assert.Single(persisted, a => a.IsActive);
+        var old = Assert.Single(persisted, a => a.Id == first.Id);
+        Assert.False(old.IsActive);
+        Assert.Equal("Atendida", old.ResolutionNote);
+    }
 }

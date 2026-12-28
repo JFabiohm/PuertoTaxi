@@ -2,6 +2,8 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.Mvc.ModelBinding;
+using Microsoft.Extensions.Options;
+using PuertoTaxi.Api.Configuration;
 using PuertoTaxi.Api.Contracts;
 using PuertoTaxi.Api.Security;
 using PuertoTaxi.Api.Services;
@@ -19,9 +21,28 @@ public sealed class AuthController(
     CurrentUser current,
     IConfiguration config,
     IHostEnvironment env,
+    AccountRateLimiter accountLimiter,
+    IOptions<AppOptions> appOptions,
     ILogger<AuthController> logger) : ControllerBase
 {
+    private readonly AppOptions _app = appOptions.Value;
+
     private bool SecureCookies => !env.IsDevelopment() && !env.IsEnvironment("Testing");
+
+    /// <summary>
+    /// Límite por cuenta normalizada (email/teléfono). Se evalúa luego del model
+    /// binding; el GlobalLimiter sigue aplicando por IP como respaldo.
+    /// </summary>
+    private IActionResult? LimitByAccount(string kind, string account, int permitLimit)
+    {
+        if (accountLimiter.TryAcquire($"{kind}:{account}", permitLimit))
+            return null;
+
+        Response.Headers.RetryAfter = "60";
+        return Problem(statusCode: StatusCodes.Status429TooManyRequests,
+            title: "Demasiadas solicitudes",
+            detail: "Demasiadas solicitudes. Espera un minuto antes de intentar de nuevo.");
+    }
 
     // Respuesta sin tokens: la sesión vive en las cookies HttpOnly.
     private static object WithoutTokens(AuthResponse response) =>
@@ -37,9 +58,12 @@ public sealed class AuthController(
     /// <summary>Login de choferes y administradores (email + contraseña).</summary>
     [HttpPost("login")]
     [AllowAnonymous]
-    [EnableRateLimiting("auth")]
-    public async Task<ActionResult<AuthResponse>> Login(LoginRequest request, CancellationToken ct)
+    public async Task<IActionResult> Login(LoginRequest request, CancellationToken ct)
     {
+        var limited = LimitByAccount("auth:login", request.Email.Trim().ToLowerInvariant(),
+            _app.AuthRateLimitPerMinute);
+        if (limited is not null) return limited;
+
         var (response, error) = await auth.LoginAsync(request, current.Ip, ct);
 
         if (error is not null)
@@ -59,9 +83,12 @@ public sealed class AuthController(
     /// <summary>Envía un OTP al teléfono (pasajeros).</summary>
     [HttpPost("otp/request")]
     [AllowAnonymous]
-    [EnableRateLimiting("otp-request")]
     public async Task<IActionResult> RequestOtp(OtpRequestDto request, CancellationToken ct)
     {
+        var limited = LimitByAccount("otp:request", PhoneNumbers.Normalize(request.Phone),
+            Math.Max(1, _app.OtpRateLimitPerMinute / 2));
+        if (limited is not null) return limited;
+
         var (error, code) = await otp.RequestAsync(request.Phone, ct);
 
         if (error == "cooldown")
@@ -96,9 +123,12 @@ public sealed class AuthController(
     /// <summary>Valida el OTP y devuelve tokens de pasajero.</summary>
     [HttpPost("otp/verify")]
     [AllowAnonymous]
-    [EnableRateLimiting("otp-verify")]
     public async Task<IActionResult> VerifyOtp(OtpVerifyRequest request, CancellationToken ct)
     {
+        var limited = LimitByAccount("otp:verify", PhoneNumbers.Normalize(request.Phone),
+            Math.Max(1, _app.OtpRateLimitPerMinute * 3));
+        if (limited is not null) return limited;
+
         var (user, error) = await otp.VerifyAsync(request.Phone, request.Code, ct);
 
         if (error is not null)

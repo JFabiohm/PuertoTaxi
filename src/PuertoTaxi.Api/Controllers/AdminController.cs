@@ -1,7 +1,9 @@
+using System.Data;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using PuertoTaxi.Api.Contracts;
 using PuertoTaxi.Api.Data;
 using PuertoTaxi.Api.Domain;
@@ -48,7 +50,8 @@ public sealed class AdminController(
             .Select(u => new AdminPassengerDto(
                 u.Phone,
                 db.Trips.Count(t => t.PassengerId == u.Id),
-                db.EmergencyAlerts.Any(e => e.Trip != null && e.Trip.PassengerId == u.Id)))
+                db.EmergencyAlerts.Any(e => e.Trip != null && e.Trip.PassengerId == u.Id) ||
+                db.PassengerEmergencies.Any(e => e.PassengerId == u.Id)))
             .ToListAsync(ct);
 
         return Ok(passengers);
@@ -95,7 +98,9 @@ public sealed class AdminController(
                 UnitType = UnitTypes.Normalize(request.UnitType) ?? request.UnitType.Trim(),
                 CurrentZone = request.CurrentZone.Trim(),
                 Status = DriverStatus.Offline,
-                IsApproved = true
+                IsApproved = true,
+                AcceptsSinpe = true,
+                AcceptsPets = true
             }
         };
 
@@ -109,91 +114,124 @@ public sealed class AdminController(
         return CreatedAtAction(nameof(Drivers), new { id = user.Id }, user.ToAdminDriverDto());
     }
 
+    private sealed record DriverMutationOutcome(
+        AdminDriverDto? Driver,
+        bool NotFound,
+        string? ConflictTitle,
+        IReadOnlyList<Guid> CancelledTripIds,
+        bool PasswordChanged,
+        bool MustDisconnect);
+
     [HttpPut("drivers/{id:guid}")]
     public async Task<ActionResult<AdminDriverDto>> UpdateDriver(
         Guid id, UpdateDriverRequest request, CancellationToken ct)
     {
-        var user = await db.Users.Include(u => u.DriverProfile)
-            .SingleOrDefaultAsync(u => u.Id == id && u.Role == UserRole.Driver, ct);
+        var strategy = db.Database.CreateExecutionStrategy();
 
-        if (user?.DriverProfile is null) return NotFound();
-
-        if (request.Phone is not null)
+        var outcome = await strategy.ExecuteAsync(async () =>
         {
-            var phone = PhoneNumbers.Normalize(request.Phone);
-            var currentPhone = PhoneNumbers.Normalize(user.Phone);
-            var isSamePhone = phone == user.Phone || phone == currentPhone;
+            db.ChangeTracker.Clear();
+            await using var tx = await db.Database.BeginTransactionAsync(ct);
 
-            if (!isSamePhone)
+            var user = await db.Users.Include(u => u.DriverProfile)
+                .SingleOrDefaultAsync(u => u.Id == id && u.Role == UserRole.Driver, ct);
+
+            if (user?.DriverProfile is null)
             {
-                if (await PhoneExistsAsync(phone, excludeUserId: id, ct))
-                    return Problem(statusCode: 409, title: "Teléfono ya registrado");
-                user.Phone = phone;
+                await tx.RollbackAsync(ct);
+                return new DriverMutationOutcome(null, true, null, [], false, false);
             }
-            else if (user.Phone != phone && !await PhoneExistsAsync(phone, excludeUserId: id, ct))
+
+            if (request.Phone is not null)
             {
-                // Mismo número guardado en formato legado y el canónico está libre:
-                // se normaliza sin tocar el caso de colisión legado+canónica.
-                user.Phone = phone;
+                var phone = PhoneNumbers.Normalize(request.Phone);
+                var currentPhone = PhoneNumbers.Normalize(user.Phone);
+                var isSamePhone = phone == user.Phone || phone == currentPhone;
+
+                if (!isSamePhone)
+                {
+                    if (await PhoneExistsAsync(phone, excludeUserId: id, ct))
+                    {
+                        await tx.RollbackAsync(ct);
+                        return new DriverMutationOutcome(null, false, "Teléfono ya registrado", [], false, false);
+                    }
+                    user.Phone = phone;
+                }
+                else if (user.Phone != phone && !await PhoneExistsAsync(phone, excludeUserId: id, ct))
+                {
+                    // Mismo número guardado en formato legado y el canónico está libre:
+                    // se normaliza sin tocar el caso de colisión legado+canónica.
+                    user.Phone = phone;
+                }
             }
-            // Si el teléfono normalizado equivale al actual (aunque exista otra
-            // cuenta canónica en una colisión legado+canónica), es un no-op: no
-            // se devuelve 409 ni se duplica el valor canónico.
-        }
 
-        if (request.Email is not null)
-        {
-            var email = request.Email.Trim().ToLowerInvariant();
-            if (await db.Users.AnyAsync(u => u.Email == email && u.Id != id, ct))
-                return Problem(statusCode: 409, title: "Correo ya registrado");
-            user.Email = email;
-        }
+            if (request.Email is not null)
+            {
+                var email = request.Email.Trim().ToLowerInvariant();
+                if (await db.Users.AnyAsync(u => u.Email == email && u.Id != id, ct))
+                {
+                    await tx.RollbackAsync(ct);
+                    return new DriverMutationOutcome(null, false, "Correo ya registrado", [], false, false);
+                }
+                user.Email = email;
+            }
 
-        if (request.FullName is not null) user.FullName = request.FullName.Trim();
-        if (request.UnitType is not null)
-            user.DriverProfile.UnitType = UnitTypes.Normalize(request.UnitType) ?? request.UnitType.Trim();
-        if (request.CurrentZone is not null) user.DriverProfile.CurrentZone = request.CurrentZone.Trim();
-        if (request.IsApproved is not null) user.DriverProfile.IsApproved = request.IsApproved.Value;
-        if (request.IsActive is not null) user.IsActive = request.IsActive.Value;
+            if (request.FullName is not null) user.FullName = request.FullName.Trim();
+            if (request.UnitType is not null)
+                user.DriverProfile.UnitType = UnitTypes.Normalize(request.UnitType) ?? request.UnitType.Trim();
+            if (request.CurrentZone is not null) user.DriverProfile.CurrentZone = request.CurrentZone.Trim();
+            if (request.IsApproved is not null) user.DriverProfile.IsApproved = request.IsApproved.Value;
+            if (request.IsActive is not null) user.IsActive = request.IsActive.Value;
 
-        var passwordChanged = false;
-        if (request.Password is not null)
-        {
-            user.PasswordHash = hasher.HashPassword(user, request.Password);
-            user.FailedLoginCount = 0;
-            user.LockoutEndUtc = null;
-            passwordChanged = true;
-        }
+            var passwordChanged = false;
+            if (request.Password is not null)
+            {
+                user.PasswordHash = hasher.HashPassword(user, request.Password);
+                user.FailedLoginCount = 0;
+                user.LockoutEndUtc = null;
+                passwordChanged = true;
+            }
 
-        // Un chofer desactivado o no aprobado no debe quedar disponible ni con
-        // viajes activos: se libera su estado, se cancelan sus viajes Accepted/
-        // InProgress y se revocan sus refresh tokens. Los InProgress también se
-        // cancelan porque el chofer ya no puede operar (no podría completarlos),
-        // así el pasajero no queda con un viaje sin salida.
-        var blocked = !user.IsActive || !user.DriverProfile.IsApproved;
-        if (blocked) user.DriverProfile.Status = DriverStatus.Offline;
+            // Un chofer desactivado o no aprobado no debe quedar disponible ni con
+            // viajes activos: se libera su estado, se cancelan sus viajes Accepted/
+            // InProgress y se revocan sus refresh tokens. Todo ocurre en la misma
+            // transacción que el cambio de cuenta.
+            var blocked = !user.IsActive || !user.DriverProfile.IsApproved;
+            if (blocked) user.DriverProfile.Status = DriverStatus.Offline;
 
-        user.UpdatedAtUtc = DateTime.UtcNow;
-        await db.SaveChangesAsync(ct);
+            user.UpdatedAtUtc = DateTime.UtcNow;
+            await db.SaveChangesAsync(ct);
 
-        var cancelledTripIds = new List<Guid>();
-        if (blocked)
-            cancelledTripIds = await CancelActiveTripsAsync(user.Id, ct);
+            var cancelledTripIds = blocked
+                ? await CancelActiveTripsAsync(user.Id, ct)
+                : [];
 
-        if (blocked || passwordChanged)
-            await tokens.RevokeAllForUserAsync(user.Id, ct);
+            if (blocked || passwordChanged)
+                await tokens.RevokeAllForUserAsync(user.Id, ct);
+
+            await tx.CommitAsync(ct);
+            return new DriverMutationOutcome(
+                user.ToAdminDriverDto(), false, null, cancelledTripIds, passwordChanged, blocked);
+        });
+
+        if (outcome.NotFound) return NotFound();
+        if (outcome.ConflictTitle is not null)
+            return Problem(statusCode: 409, title: outcome.ConflictTitle);
+
+        if (outcome.MustDisconnect)
+            await realtime.DisconnectUserAsync(id, ct);
 
         var details = new List<string>();
-        if (cancelledTripIds.Count > 0)
-            details.Add($"viajes cancelados: {string.Join(", ", cancelledTripIds)}");
-        if (passwordChanged)
+        if (outcome.CancelledTripIds.Count > 0)
+            details.Add($"viajes cancelados: {string.Join(", ", outcome.CancelledTripIds)}");
+        if (outcome.PasswordChanged)
             details.Add("contraseña actualizada");
 
-        await audit.LogAsync("admin.driver_update", "User", user.Id.ToString(),
+        await audit.LogAsync("admin.driver_update", "User", id.ToString(),
             details.Count > 0 ? string.Join("; ", details) : null, ct: ct);
-        await AuditAndNotifyCancelledTripsAsync(cancelledTripIds, ct);
+        await AuditAndNotifyCancelledTripsAsync(outcome.CancelledTripIds, ct);
 
-        return Ok(user.ToAdminDriverDto());
+        return Ok(outcome.Driver);
     }
 
     /// <summary>
@@ -230,51 +268,91 @@ public sealed class AdminController(
     [HttpDelete("drivers/{id:guid}")]
     public async Task<IActionResult> DeactivateDriver(Guid id, CancellationToken ct)
     {
-        var user = await db.Users.Include(u => u.DriverProfile)
-            .SingleOrDefaultAsync(u => u.Id == id && u.Role == UserRole.Driver, ct);
+        var strategy = db.Database.CreateExecutionStrategy();
 
-        if (user is null) return NotFound();
+        var outcome = await strategy.ExecuteAsync(async () =>
+        {
+            db.ChangeTracker.Clear();
+            await using var tx = await db.Database.BeginTransactionAsync(ct);
 
-        user.IsActive = false;
-        user.UpdatedAtUtc = DateTime.UtcNow;
-        if (user.DriverProfile is not null) user.DriverProfile.Status = DriverStatus.Offline;
+            var user = await db.Users.Include(u => u.DriverProfile)
+                .SingleOrDefaultAsync(u => u.Id == id && u.Role == UserRole.Driver, ct);
 
-        await db.SaveChangesAsync(ct);
-        var cancelledTripIds = await CancelActiveTripsAsync(user.Id, ct);
-        await tokens.RevokeAllForUserAsync(user.Id, ct);
-        await audit.LogAsync("admin.driver_deactivate", "User", user.Id.ToString(),
-            cancelledTripIds.Count > 0
-                ? $"viajes cancelados: {string.Join(", ", cancelledTripIds)}"
+            if (user is null)
+            {
+                await tx.RollbackAsync(ct);
+                return new DriverMutationOutcome(null, true, null, [], false, false);
+            }
+
+            user.IsActive = false;
+            user.UpdatedAtUtc = DateTime.UtcNow;
+            if (user.DriverProfile is not null) user.DriverProfile.Status = DriverStatus.Offline;
+
+            await db.SaveChangesAsync(ct);
+            var cancelledTripIds = await CancelActiveTripsAsync(user.Id, ct);
+            await tokens.RevokeAllForUserAsync(user.Id, ct);
+
+            await tx.CommitAsync(ct);
+            return new DriverMutationOutcome(null, false, null, cancelledTripIds, false, true);
+        });
+
+        if (outcome.NotFound) return NotFound();
+
+        await realtime.DisconnectUserAsync(id, ct);
+        await audit.LogAsync("admin.driver_deactivate", "User", id.ToString(),
+            outcome.CancelledTripIds.Count > 0
+                ? $"viajes cancelados: {string.Join(", ", outcome.CancelledTripIds)}"
                 : null, ct);
-        await AuditAndNotifyCancelledTripsAsync(cancelledTripIds, ct);
+        await AuditAndNotifyCancelledTripsAsync(outcome.CancelledTripIds, ct);
 
         return NoContent();
     }
 
     /// <summary>
-    /// Cancela los viajes Accepted/InProgress del chofer al desactivarlo o
-    /// desaprobarlo. Devuelve los Id que se intentaron cancelar para auditarlos.
+    /// Cancela los viajes Accepted/InProgress del chofer dentro de la transacción
+    /// actual y devuelve solo los Id realmente actualizados (OUTPUT INSERTED.Id)
+    /// para auditar y notificar sin falsos positivos por carreras.
     /// </summary>
     private async Task<List<Guid>> CancelActiveTripsAsync(Guid driverId, CancellationToken ct)
     {
-        var tripIds = await db.Trips.AsNoTracking()
-            .Where(t => t.DriverId == driverId &&
-                        (t.Status == TripStatus.Accepted || t.Status == TripStatus.InProgress))
-            .Select(t => t.Id)
-            .ToListAsync(ct);
+        var ids = new List<Guid>();
+        var connection = db.Database.GetDbConnection();
 
-        if (tripIds.Count == 0) return tripIds;
+        if (connection.State != ConnectionState.Open)
+            await connection.OpenAsync(ct);
 
-        var now = DateTime.UtcNow;
-        await db.Trips
-            .Where(t => tripIds.Contains(t.Id) &&
-                        (t.Status == TripStatus.Accepted || t.Status == TripStatus.InProgress))
-            .ExecuteUpdateAsync(s => s
-                .SetProperty(t => t.Status, TripStatus.Cancelled)
-                .SetProperty(t => t.CancelledAtUtc, now)
-                .SetProperty(t => t.CancelReason, DriverDeactivatedReason), ct);
+        await using var command = connection.CreateCommand();
+        command.Transaction = db.Database.CurrentTransaction?.GetDbTransaction();
+        command.CommandText = """
+            UPDATE [Trips]
+            SET [Status] = @cancelled,
+                [CancelledAtUtc] = @now,
+                [CancelReason] = @reason
+            OUTPUT INSERTED.[Id]
+            WHERE [DriverId] = @driverId
+              AND ([Status] = @accepted OR [Status] = @inProgress);
+            """;
 
-        return tripIds;
+        void AddParameter(string name, object value)
+        {
+            var parameter = command.CreateParameter();
+            parameter.ParameterName = name;
+            parameter.Value = value;
+            command.Parameters.Add(parameter);
+        }
+
+        AddParameter("@driverId", driverId);
+        AddParameter("@cancelled", nameof(TripStatus.Cancelled));
+        AddParameter("@accepted", nameof(TripStatus.Accepted));
+        AddParameter("@inProgress", nameof(TripStatus.InProgress));
+        AddParameter("@now", DateTime.UtcNow);
+        AddParameter("@reason", DriverDeactivatedReason);
+
+        await using var reader = await command.ExecuteReaderAsync(ct);
+        while (await reader.ReadAsync(ct))
+            ids.Add(reader.GetGuid(0));
+
+        return ids;
     }
 
     private async Task AuditAndNotifyCancelledTripsAsync(IReadOnlyList<Guid> tripIds, CancellationToken ct)

@@ -380,6 +380,26 @@ BEGIN TRY
         WHERE [MigrationId] = N'20261228203448_UniqueActiveEmergencyAlert'
     )
     BEGIN
+        -- Reconcilia alertas activas duplicadas por chofer antes del índice único:
+        -- conserva la más reciente (CreatedAtUtc DESC, Id DESC) y resuelve las anteriores.
+        -- En este punto del script aún no existe ResolutionNote; solo se llenan los demás campos.
+        ;WITH AlertasActivas AS (
+            SELECT [Id],
+                   ROW_NUMBER() OVER (
+                       PARTITION BY [DriverId]
+                       ORDER BY [CreatedAtUtc] DESC, [Id] DESC
+                   ) AS rn
+            FROM [EmergencyAlerts]
+            WHERE [IsActive] = 1
+        )
+        UPDATE e
+        SET e.[IsActive] = 0,
+            e.[ResolvedAtUtc] = SYSUTCDATETIME(),
+            e.[ResolvedByUserId] = NULL
+        FROM [EmergencyAlerts] AS e
+        INNER JOIN AlertasActivas AS a ON a.[Id] = e.[Id]
+        WHERE a.rn > 1;
+
         IF EXISTS (
             SELECT * FROM sys.indexes
             WHERE [name] = N'IX_EmergencyAlerts_DriverId'
@@ -504,6 +524,25 @@ BEGIN TRY
         WHERE [MigrationId] = N'20261228230000_UniqueActiveTripPerPassenger'
     )
     BEGIN
+        -- Reconcilia viajes activos duplicados por pasajero antes del índice único:
+        -- conserva el más reciente (CreatedAtUtc DESC, Id DESC) y cancela los anteriores.
+        ;WITH ViajesActivos AS (
+            SELECT [Id],
+                   ROW_NUMBER() OVER (
+                       PARTITION BY [PassengerId]
+                       ORDER BY [CreatedAtUtc] DESC, [Id] DESC
+                   ) AS rn
+            FROM [Trips]
+            WHERE [Status] <> N'Completed' AND [Status] <> N'Cancelled'
+        )
+        UPDATE t
+        SET t.[Status] = N'Cancelled',
+            t.[CancelledAtUtc] = SYSUTCDATETIME(),
+            t.[CancelReason] = N'Cancelado automáticamente por migración: viaje activo duplicado del pasajero'
+        FROM [Trips] AS t
+        INNER JOIN ViajesActivos AS v ON v.[Id] = t.[Id]
+        WHERE v.rn > 1;
+
         IF NOT EXISTS (
             SELECT * FROM sys.indexes
             WHERE [name] = N'UX_Trips_PassengerId_Active'
@@ -582,6 +621,31 @@ BEGIN TRY
 
         INSERT INTO [__EFMigrationsHistory] ([MigrationId], [ProductVersion])
         VALUES (N'20261228234500_PerformanceIndexes', N'10.0.14');
+    END;
+    COMMIT TRANSACTION;
+END TRY
+BEGIN CATCH
+    IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+    THROW;
+END CATCH;
+GO
+
+-- Compatibilidad de preferencias de chofer: los perfiles previos nacían sin
+-- aceptar SINPE ni mascotas y bloqueaban solicitudes; se activan en los existentes.
+BEGIN TRY
+    BEGIN TRANSACTION;
+    IF NOT EXISTS (
+        SELECT * FROM [__EFMigrationsHistory]
+        WHERE [MigrationId] = N'20261229000000_DefaultDriverPreferences'
+    )
+    BEGIN
+        UPDATE [DriverProfiles]
+        SET [AcceptsSinpe] = 1,
+            [AcceptsPets] = 1
+        WHERE [AcceptsSinpe] = 0 OR [AcceptsPets] = 0;
+
+        INSERT INTO [__EFMigrationsHistory] ([MigrationId], [ProductVersion])
+        VALUES (N'20261229000000_DefaultDriverPreferences', N'10.0.14');
     END;
     COMMIT TRANSACTION;
 END TRY

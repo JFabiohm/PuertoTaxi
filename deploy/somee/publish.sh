@@ -59,6 +59,8 @@ if [[ ${#JWT_KEY} -lt 32 ]]; then
   fail "JWT_KEY debe tener al menos 32 caracteres (tiene ${#JWT_KEY})."
 fi
 
+validate_admin_password "${SEED_ADMIN_PASSWORD:-}" "SEED_ADMIN_PASSWORD"
+
 export DOTNET_ROOT="${DOTNET_ROOT:-$HOME/.dotnet}"
 export PATH="$DOTNET_ROOT:$PATH"
 
@@ -106,6 +108,12 @@ def truthy(name):
 def val(name, default=""):
     return os.environ.get(name, default)
 
+# Proxy habilitado por defecto (IIS/ANCM local en Somee). Se puede desactivar
+# explícitamente con PROXY_ENABLED=false si la API queda expuesta directa.
+proxy_enabled = val("PROXY_ENABLED", "true").strip().lower() in {"1", "true", "yes", "on"}
+proxy_known = [p.strip() for p in val("PROXY_KNOWN_PROXIES", "127.0.0.1,::1").split(",") if p.strip()]
+proxy_networks = [n.strip() for n in val("PROXY_KNOWN_NETWORKS", "").split(",") if n.strip()]
+
 # Registro de arranque opcional.
 aspnetcore.set("stdoutLogEnabled", "true" if truthy("SOMEE_STDOUT_LOG") else "false")
 if truthy("SOMEE_STDOUT_LOG"):
@@ -139,9 +147,9 @@ variables = [
     ("Seed__DemoData", "false"),
     ("App__AllowedOrigins", val("FRONTEND_ORIGINS")),
     ("App__RequireHttps", "true" if truthy("SOMEE_HTTPS") else "false"),
-    # Proxy reverso: desactivado por defecto (no se confía en X-Forwarded-*).
-    # Solo se activa si PROXY_ENABLED=true y PROXY_KNOWN_PROXIES tiene las IPs.
-    ("Proxy__Enabled", "true" if truthy("PROXY_ENABLED") else "false"),
+    # Proxy reverso: activo por defecto solo para proxies listados explícitamente
+    # (127.0.0.1/::1 para IIS/ANCM local; agregar IPs/redes reales si aplica).
+    ("Proxy__Enabled", "true" if proxy_enabled else "false"),
     ("Proxy__ForwardLimit", val("PROXY_FORWARD_LIMIT", "1") or "1"),
     # Seguridad: en producción SIEMPRE false (el modo prueba está prohibido).
     ("Otp__TestMode", "false"),
@@ -170,12 +178,13 @@ for source, target, default in (
 ):
     variables.append((target, val(source).strip() or default))
 
-# Proxy: KnownProxies se emite como arreglo indexado de configuración .NET.
-proxy_known = [p.strip() for p in val("PROXY_KNOWN_PROXIES").split(",") if p.strip()]
-if truthy("PROXY_ENABLED") and not proxy_known:
-    raise SystemExit("PROXY_ENABLED=true requiere PROXY_KNOWN_PROXIES con las IPs del proxy.")
+# Proxy: KnownProxies y KnownNetworks se emiten como arreglos indexados .NET.
+if proxy_enabled and not proxy_known and not proxy_networks:
+    raise SystemExit("PROXY_ENABLED=true requiere PROXY_KNOWN_PROXIES o PROXY_KNOWN_NETWORKS.")
 for index, proxy in enumerate(proxy_known):
     variables.append((f"Proxy__KnownProxies__{index}", proxy))
+for index, network in enumerate(proxy_networks):
+    variables.append((f"Proxy__KnownNetworks__{index}", network))
 
 for name, value in variables:
     ET.SubElement(envs, "environmentVariable", {"name": name, "value": value})

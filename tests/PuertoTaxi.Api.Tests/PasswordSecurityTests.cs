@@ -432,6 +432,66 @@ public class PasswordSecurityTests(ApiFactory factory) : IntegrationTestBase(fac
         }
     }
 
+    [Fact]
+    public async Task Seed_con_admin_existente_no_falla_por_password_legada_debil()
+    {
+        var testDbName = "PuertoTaxiTests_" + Guid.NewGuid().ToString("N");
+        var connectionString = Factory.ConnectionString
+            .Replace(Factory.DatabaseName, testDbName, StringComparison.Ordinal);
+        var options = new DbContextOptionsBuilder<AppDbContext>()
+            .UseSqlServer(connectionString)
+            .Options;
+
+        try
+        {
+            await using var db = new AppDbContext(options);
+            await db.Database.MigrateAsync();
+
+            var hasher = new PasswordHasher<User>();
+            var existing = new User
+            {
+                Email = "admin@test.local",
+                Phone = "50600000001",
+                FullName = "Admin Existente",
+                Role = UserRole.Admin,
+                PhoneVerifiedAtUtc = DateTime.UtcNow
+            };
+            existing.PasswordHash = hasher.HashPassword(existing, "Admin.12345");
+            var originalHash = existing.PasswordHash;
+            db.Users.Add(existing);
+            await db.SaveChangesAsync();
+
+            var services = new ServiceCollection();
+            services.AddSingleton(db);
+            services.AddSingleton<IPasswordHasher<User>>(hasher);
+            // Contraseña legada que no cumple la política: no debe tumbar el arranque
+            // porque el admin ya existe y no se va a crear ni modificar.
+            services.AddSingleton<IOptions<SeedOptions>>(Options.Create(new SeedOptions
+            {
+                AdminEmail = "admin@test.local",
+                AdminPhone = "50600000001",
+                AdminPassword = "debil"
+            }));
+            services.AddSingleton<IHostEnvironment>(new TestHostEnvironment());
+            services.AddSingleton<ILoggerFactory>(NullLoggerFactory.Instance);
+            await using var provider = services.BuildServiceProvider();
+
+            await DbSeeder.SeedAsync(provider);
+
+            var stored = await db.Users.AsNoTracking().SingleAsync(u => u.Role == UserRole.Admin);
+            Assert.Equal(existing.Id, stored.Id);
+            Assert.Equal(originalHash, stored.PasswordHash);
+            Assert.Equal(1, await db.Users.CountAsync(u => u.Role == UserRole.Admin));
+        }
+        finally
+        {
+            SqlConnection.ClearAllPools();
+            await using var cleanup = new AppDbContext(options);
+            await cleanup.Database.EnsureDeletedAsync();
+            SqlConnection.ClearAllPools();
+        }
+    }
+
     private sealed class TestHostEnvironment : IHostEnvironment
     {
         public string EnvironmentName { get; set; } = "Testing";

@@ -35,7 +35,11 @@ public sealed class AuthService(
             .SingleOrDefaultAsync(u => u.Email == email, ct);
 
         // Respuesta genérica y mismo costo para no revelar si el correo existe.
-        if (user is null || string.IsNullOrEmpty(user.PasswordHash) || !user.IsActive)
+        // Un chofer no aprobado tampoco obtiene token (se trata como credencial inválida).
+        var driverNotApproved = user?.Role == UserRole.Driver
+            && user.DriverProfile is not { IsApproved: true };
+
+        if (user is null || string.IsNullOrEmpty(user.PasswordHash) || !user.IsActive || driverNotApproved)
         {
             hasher.VerifyHashedPassword(DummyUser, DummyPasswordHash, request.Password);
             return (null, "invalid_credentials");

@@ -83,9 +83,10 @@ El script:
   con prefijo no sobrescribe el valor de `appsettings.json`;
 - inyecta `App__RequireHttps=false` si `SOMEE_HTTPS=false` para que la API no
   redirija a un SSL que el site no tiene;
-- deja `Proxy__Enabled=false` por defecto (no se confía en cabeceras
-  `X-Forwarded-*`); solo se activa con `PROXY_ENABLED=true` y
-  `PROXY_KNOWN_PROXIES` con las IPs verificadas del proxy;
+- activa `Proxy__Enabled=true` por defecto solo para proxies listados
+  (`PROXY_KNOWN_PROXIES`, default `127.0.0.1,::1` para IIS/ANCM local, y
+  `PROXY_KNOWN_NETWORKS` para rangos CIDR verificados de Somee/Netlify);
+  `PROXY_ENABLED=false` desactiva el forwarded headers si la API queda directa;
 - inyecta la plantilla de emergencias (`WhatsApp__EmergencyTemplateName` /
   `Language`, defaults `puertotaxi_emergencia` / `es`);
 - activa `<webSocket enabled="true" />` solo si pusiste

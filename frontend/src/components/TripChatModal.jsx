@@ -123,7 +123,7 @@ export default function TripChatModal({ trip, currentUserId, latestMessage, onCl
                   <time dateTime={message.createdAtUtc}>{formatTimestamp(message.createdAtUtc)}</time>
                 </header>
                 {message.text && <p>{message.text}</p>}
-                {!message.text && message.audioData && (
+                {!message.text && (message.hasAudio || message.audioData) && (
                   <p className="muted">Mensaje de audio (solo texto disponible en esta vista).</p>
                 )}
               </article>

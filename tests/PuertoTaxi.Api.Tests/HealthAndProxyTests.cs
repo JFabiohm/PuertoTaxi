@@ -101,6 +101,7 @@ public class HealthAndProxyTests
         {
             Enabled = true,
             KnownProxies = [" 127.0.0.1 ", "::1"],
+            KnownNetworks = ["10.0.0.0/8", "2001:db8::/32"],
             ForwardLimit = 2
         });
 
@@ -111,7 +112,10 @@ public class HealthAndProxyTests
         Assert.Contains(IPAddress.Loopback, options.KnownProxies);
         Assert.Contains(IPAddress.IPv6Loopback, options.KnownProxies);
         Assert.Equal(ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto, options.ForwardedHeaders);
-        Assert.Empty(options.KnownIPNetworks);
+        Assert.Contains(options.KnownIPNetworks, n =>
+            n.BaseAddress.Equals(IPAddress.Parse("10.0.0.0")) && n.PrefixLength == 8);
+        Assert.Contains(options.KnownIPNetworks, n =>
+            n.BaseAddress.Equals(IPAddress.Parse("2001:db8::")) && n.PrefixLength == 32);
     }
 
     [Fact]
@@ -139,5 +143,34 @@ public class HealthAndProxyTests
                 KnownProxies = [invalida]
             }));
         Assert.Contains("Proxy:KnownProxies", ex.Message);
+    }
+
+    [Theory]
+    [InlineData("no-es-red")]
+    [InlineData("10.0.0.0/33")]
+    public void Proxy_rechaza_KnownNetworks_invalidas(string invalida)
+    {
+        var services = new ServiceCollection();
+        var ex = Assert.Throws<InvalidOperationException>(() =>
+            ForwardedHeadersSetup.Configure(services, new PuertoTaxi.Api.Configuration.ProxyOptions
+            {
+                Enabled = true,
+                KnownNetworks = [invalida]
+            }));
+        Assert.Contains("Proxy:KnownNetworks", ex.Message);
+    }
+
+    [Fact]
+    public void Proxy_habilitado_exige_al_menos_un_proxy_o_red()
+    {
+        var services = new ServiceCollection();
+        var ex = Assert.Throws<InvalidOperationException>(() =>
+            ForwardedHeadersSetup.Configure(services, new PuertoTaxi.Api.Configuration.ProxyOptions
+            {
+                Enabled = true,
+                KnownProxies = ["  "],
+                KnownNetworks = []
+            }));
+        Assert.Contains("Proxy:KnownProxies o Proxy:KnownNetworks", ex.Message);
     }
 }

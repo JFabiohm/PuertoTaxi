@@ -426,7 +426,9 @@ public sealed class TripsController(
             .Take(200)
             .ToListAsync(ct);
 
-        return Ok(messages.Select(m => m.ToMessageDto()).ToList());
+        // El listado puede traer hasta 200 mensajes: se omite el payload de audio
+        // (HasAudio indica que existe) para no devolver megabytes por petición.
+        return Ok(messages.Select(m => m.ToMessageDto(includeAudio: false)).ToList());
     }
 
     [HttpPost("{id:guid}/messages")]

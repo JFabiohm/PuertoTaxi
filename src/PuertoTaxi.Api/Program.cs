@@ -93,10 +93,12 @@ builder.Services.AddScoped<TokenService>();
 builder.Services.AddScoped<AuthService>();
 builder.Services.AddScoped<OtpService>();
 builder.Services.AddScoped<AuditService>();
+builder.Services.AddSingleton<AccountRateLimiter>();
 builder.Services.AddHttpClient<IWhatsAppSender, WhatsAppSender>(client =>
 {
     client.Timeout = TimeSpan.FromSeconds(15);
 });
+builder.Services.AddSingleton<IConnectionTracker, ConnectionTracker>();
 builder.Services.AddSingleton<IRealtimeNotifier, SignalRNotifier>();
 builder.Services.AddSingleton<CapturingSmsSender>();
 builder.Services.AddHostedService<MaintenanceService>();
@@ -172,12 +174,26 @@ builder.Services
                 var db = ctx.HttpContext.RequestServices.GetRequiredService<AppDbContext>();
                 var user = await db.Users.AsNoTracking()
                     .Where(u => u.Id == userId)
-                    .Select(u => new { u.IsActive, u.Role })
+                    .Select(u => new
+                    {
+                        u.IsActive,
+                        u.Role,
+                        // Un perfil ausente no se considera "no aprobado" aquí: los
+                        // endpoints de chofer ya responden 403/409 sin perfil. Sí se
+                        // rechaza el perfil existente con IsApproved=false.
+                        DriverNotApproved = u.DriverProfile != null && !u.DriverProfile.IsApproved
+                    })
                     .SingleOrDefaultAsync(ctx.HttpContext.RequestAborted);
 
                 if (user is null || !user.IsActive)
                 {
                     ctx.Fail("user_disabled");
+                    return;
+                }
+
+                if (user.Role == UserRole.Driver && user.DriverNotApproved)
+                {
+                    ctx.Fail("driver_not_approved");
                     return;
                 }
 
@@ -225,18 +241,9 @@ builder.Services.AddRateLimiter(o =>
         }, cancellationToken);
     };
 
-    o.AddPolicy("auth", ctx =>
-    {
-        var app = AppOptionsFor(ctx);
-        return RateLimitPartition.GetFixedWindowLimiter(ClientIdentity.Key(ctx), _ =>
-            new FixedWindowRateLimiterOptions
-            {
-                PermitLimit = app.AuthRateLimitPerMinute,
-                Window = TimeSpan.FromMinutes(1),
-                QueueLimit = 0
-            });
-    });
-
+    // auth, otp-request y otp-verify se limitan por cuenta normalizada en
+    // AuthController (AccountRateLimiter); así un proxy compartido no agota
+    // la cuota de todos. El GlobalLimiter sigue acotando por IP.
     o.AddPolicy("refresh", ctx =>
     {
         var app = AppOptionsFor(ctx);
@@ -244,30 +251,6 @@ builder.Services.AddRateLimiter(o =>
             new FixedWindowRateLimiterOptions
             {
                 PermitLimit = Math.Max(1, app.RefreshRateLimitPerMinute),
-                Window = TimeSpan.FromMinutes(1),
-                QueueLimit = 0
-            });
-    });
-
-    o.AddPolicy("otp-request", ctx =>
-    {
-        var app = AppOptionsFor(ctx);
-        return RateLimitPartition.GetFixedWindowLimiter(ClientIdentity.Key(ctx), _ =>
-            new FixedWindowRateLimiterOptions
-            {
-                PermitLimit = Math.Max(1, app.OtpRateLimitPerMinute / 2),
-                Window = TimeSpan.FromMinutes(1),
-                QueueLimit = 0
-            });
-    });
-
-    o.AddPolicy("otp-verify", ctx =>
-    {
-        var app = AppOptionsFor(ctx);
-        return RateLimitPartition.GetFixedWindowLimiter(ClientIdentity.Key(ctx), _ =>
-            new FixedWindowRateLimiterOptions
-            {
-                PermitLimit = Math.Max(1, app.OtpRateLimitPerMinute * 3),
                 Window = TimeSpan.FromMinutes(1),
                 QueueLimit = 0
             });

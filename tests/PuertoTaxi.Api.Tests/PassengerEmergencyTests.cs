@@ -265,6 +265,30 @@ public class PassengerEmergencyTests(ApiFactory factory) : IntegrationTestBase(f
         Assert.Equal(0, count);
     }
 
+    [Fact]
+    public async Task Admin_passengers_marca_HasEmergency_por_PassengerEmergency()
+    {
+        var (passenger, auth, phone) = await NewPassengerAsync(Factory);
+        var admin = await AdminClientAsync(Factory);
+
+        var before = await admin.GetFromJsonAsync<List<AdminPassengerDto>>("/api/admin/passengers", JsonOpts);
+        Assert.False(before!.Single(p => p.Phone == phone).HasEmergency);
+
+        // La emergencia de pasajero persiste aunque luego falle el canal (503).
+        var res = await passenger.PostAsJsonAsync("/api/emergency/passenger", new
+        {
+            description = "Emergencia sin alerta de chofer",
+            latitude = 9.976m,
+            longitude = -84.838m
+        });
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, res.StatusCode);
+
+        var after = await admin.GetFromJsonAsync<List<AdminPassengerDto>>("/api/admin/passengers", JsonOpts);
+        Assert.True(after!.Single(p => p.Phone == phone).HasEmergency);
+        Assert.True(await Factory.WithDbAsync(db =>
+            db.PassengerEmergencies.AnyAsync(e => e.PassengerId == auth.User.Id)));
+    }
+
     private sealed class FakeWhatsAppSender : IWhatsAppSender
     {
         public bool IsConfigured => true;

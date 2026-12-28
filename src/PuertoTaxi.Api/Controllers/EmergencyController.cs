@@ -167,7 +167,7 @@ public sealed class EmergencyController(
         }
 
         if (existing is not null)
-            return Ok(await UpdateExistingAsync(existing, tripId, request, ct));
+            return Ok(await UpdateActiveExistingAsync(me, existing, tripId, request, ct));
 
         var alert = new EmergencyAlert
         {
@@ -193,7 +193,7 @@ public sealed class EmergencyController(
 
             return Ok(emergency);
         }
-        catch (DbUpdateException ex) when (IsUniqueActiveAlertViolation(ex))
+        catch (Exception ex) when (IsUniqueActiveAlertViolation(ex))
         {
             // Otra activación simultánea del mismo chofer ganó la inserción.
             // Soltamos el tracker, re-leemos la alerta activa ganadora y le
@@ -208,7 +208,38 @@ public sealed class EmergencyController(
 
             if (winner is null) throw;
 
-            return Ok(await UpdateExistingAsync(winner, tripId, request, ct));
+            return Ok(await UpdateActiveExistingAsync(me, winner, tripId, request, ct));
+        }
+    }
+
+    /// <summary>
+    /// Reutiliza la alerta activa del chofer y, si otra operación creó una
+    /// alerta ganadora en paralelo (choque con el índice único filtrado),
+    /// reintenta sobre la ganadora una vez.
+    /// </summary>
+    private async Task<EmergencyDto> UpdateActiveExistingAsync(
+        Guid driverId,
+        EmergencyAlert alert,
+        Guid? tripId,
+        CreateEmergencyRequest request,
+        CancellationToken ct)
+    {
+        try
+        {
+            return await UpdateExistingAsync(alert, tripId, request, ct);
+        }
+        catch (Exception ex) when (IsUniqueActiveAlertViolation(ex))
+        {
+            db.ChangeTracker.Clear();
+
+            var winner = await db.EmergencyAlerts.AsNoTracking()
+                .Include(a => a.Driver).ThenInclude(d => d.DriverProfile)
+                .Where(a => a.DriverId == driverId && a.IsActive)
+                .OrderByDescending(a => a.CreatedAtUtc)
+                .FirstOrDefaultAsync(ct);
+
+            if (winner is null || winner.Id == alert.Id) throw;
+            return await UpdateExistingAsync(winner, tripId, request, ct);
         }
     }
 
@@ -218,28 +249,43 @@ public sealed class EmergencyController(
         CreateEmergencyRequest request,
         CancellationToken ct)
     {
-        alert.TripId = tripId;
-        alert.Latitude = request.Latitude;
-        alert.Longitude = request.Longitude;
-        if (request.Note is not null)
-            alert.Note = request.Note.Trim();
+        var note = request.Note is not null ? request.Note.Trim() : alert.Note;
 
-        await db.SaveChangesAsync(ct);
+        // UPDATE explícito (no tracked): aunque Resolve haya desactivado la fila
+        // entre la lectura y este punto, el 10-33 la deja activa y limpia los
+        // campos de resolución para que un Trigger 200 nunca termine inactivo.
+        await db.EmergencyAlerts
+            .Where(a => a.Id == alert.Id)
+            .ExecuteUpdateAsync(s => s
+                .SetProperty(a => a.TripId, tripId)
+                .SetProperty(a => a.Latitude, request.Latitude)
+                .SetProperty(a => a.Longitude, request.Longitude)
+                .SetProperty(a => a.Note, note)
+                .SetProperty(a => a.IsActive, true)
+                .SetProperty(a => a.ResolvedAtUtc, (DateTime?)null)
+                .SetProperty(a => a.ResolvedByUserId, (Guid?)null)
+                .SetProperty(a => a.ResolutionNote, (string?)null), ct);
 
-        var updated = alert.ToEmergencyDto();
+        var updated = await db.EmergencyAlerts.AsNoTracking()
+            .Include(a => a.Driver).ThenInclude(d => d.DriverProfile)
+            .SingleAsync(a => a.Id == alert.Id, ct);
+
+        var dto = updated.ToEmergencyDto();
         await audit.LogAsync("emergency.update", "EmergencyAlert", alert.Id.ToString(), ct: ct);
         // La central recibe la alerta actualizada (mismo Id) para refrescar la ubicación.
-        await realtime.EmergencyCreatedAsync(updated, ct);
+        await realtime.EmergencyCreatedAsync(dto, ct);
 
-        return updated;
+        return dto;
     }
 
-    private static bool IsUniqueActiveAlertViolation(DbUpdateException ex)
+    private static bool IsUniqueActiveAlertViolation(Exception ex)
     {
         // 2601: clave duplicada en índice único; 2627: restricción UNIQUE/PRIMARY KEY.
-        for (Exception? inner = ex.InnerException; inner is not null; inner = inner.InnerException)
+        // Se recorre desde la propia excepción porque ExecuteUpdate puede lanzar
+        // la SqlException directamente en lugar de envolverla en DbUpdateException.
+        for (Exception? current = ex; current is not null; current = current.InnerException)
         {
-            if (inner is SqlException sql && sql.Number is 2601 or 2627)
+            if (current is SqlException sql && sql.Number is 2601 or 2627)
                 return true;
         }
         return false;

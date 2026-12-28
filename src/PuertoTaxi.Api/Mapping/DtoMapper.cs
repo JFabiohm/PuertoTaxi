@@ -52,8 +52,9 @@ public static class DtoMapper
         t.CancelledAtUtc,
         t.CancelReason);
 
-    public static MessageDto ToMessageDto(this TripMessage m) => new(
-        m.Id, m.TripId, m.SenderId, m.SenderRole.ToString(), m.Text, m.AudioData, m.CreatedAtUtc);
+    public static MessageDto ToMessageDto(this TripMessage m, bool includeAudio = true) => new(
+        m.Id, m.TripId, m.SenderId, m.SenderRole.ToString(), m.Text,
+        includeAudio ? m.AudioData : null, m.CreatedAtUtc, m.AudioData is not null);
 
     public static EmergencyDto ToEmergencyDto(this EmergencyAlert a) => new(
         a.Id,

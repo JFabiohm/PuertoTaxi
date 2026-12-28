@@ -107,6 +107,9 @@ public sealed class ProxyOptions
     /// <summary>IPs (IPv4 o IPv6) de los proxies confiables, una por elemento.</summary>
     public string[] KnownProxies { get; set; } = [];
 
+    /// <summary>Redes CIDR (p. ej. 10.0.0.0/8 o 2001:db8::/32) de proxies confiables.</summary>
+    public string[] KnownNetworks { get; set; } = [];
+
     /// <summary>
     /// Número máximo de saltos de proxy que se procesan en las cabeceras
     /// reenviadas. Un valor bajo (p. ej. 1) evita que un cliente falsifique

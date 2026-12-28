@@ -266,17 +266,6 @@ namespace PuertoTaxi.Api.Data.Migrations
                     b.ToTable("OtpCodes", (string)null);
                 });
 
-            modelBuilder.Entity("PuertoTaxi.Api.Domain.PassengerEmergency", b =>
-                {
-                    b.HasOne("PuertoTaxi.Api.Domain.User", "Passenger")
-                        .WithMany()
-                        .HasForeignKey("PassengerId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
-
-                    b.Navigation("Passenger");
-                });
-
             modelBuilder.Entity("PuertoTaxi.Api.Domain.RefreshToken", b =>
                 {
                     b.Property<Guid>("Id")
@@ -537,6 +526,17 @@ namespace PuertoTaxi.Api.Data.Migrations
                     b.Navigation("Driver");
 
                     b.Navigation("Trip");
+                });
+
+            modelBuilder.Entity("PuertoTaxi.Api.Domain.PassengerEmergency", b =>
+                {
+                    b.HasOne("PuertoTaxi.Api.Domain.User", "Passenger")
+                        .WithMany()
+                        .HasForeignKey("PassengerId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("Passenger");
                 });
 
             modelBuilder.Entity("PuertoTaxi.Api.Domain.RefreshToken", b =>

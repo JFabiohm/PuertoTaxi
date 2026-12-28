@@ -11,9 +11,10 @@ public interface IRealtimeNotifier
     Task MessageAsync(Guid tripId, MessageDto message, CancellationToken ct);
     Task EmergencyCreatedAsync(EmergencyDto emergency, CancellationToken ct);
     Task EmergencyResolvedAsync(Guid alertId, CancellationToken ct);
+    Task DisconnectUserAsync(Guid userId, CancellationToken ct);
 }
 
-public sealed class SignalRNotifier(IHubContext<TaxiHub> hub) : IRealtimeNotifier
+public sealed class SignalRNotifier(IHubContext<TaxiHub> hub, IConnectionTracker tracker) : IRealtimeNotifier
 {
     public Task TripCreatedAsync(Guid tripId, string zone, CancellationToken ct) =>
         hub.Clients.Group(TaxiHub.DriversGroup).SendAsync("TripCreated", new { tripId, zone }, ct);
@@ -34,4 +35,28 @@ public sealed class SignalRNotifier(IHubContext<TaxiHub> hub) : IRealtimeNotifie
 
     public Task EmergencyResolvedAsync(Guid alertId, CancellationToken ct) =>
         hub.Clients.Group(TaxiHub.AdminsGroup).SendAsync("EmergencyResolved", new { alertId }, ct);
+
+    public async Task DisconnectUserAsync(Guid userId, CancellationToken ct)
+    {
+        foreach (var connection in tracker.ForUser(userId))
+        {
+            try
+            {
+                await hub.Groups.RemoveFromGroupAsync(connection.ConnectionId, TaxiHub.DriversGroup, ct);
+            }
+            catch (Exception)
+            {
+                // La conexión pudo haberse cerrado entre el snapshot y este punto.
+            }
+
+            try
+            {
+                connection.Context.Abort();
+            }
+            catch (Exception)
+            {
+                // Igual: si ya está cerrada, abortar no es necesario.
+            }
+        }
+    }
 }

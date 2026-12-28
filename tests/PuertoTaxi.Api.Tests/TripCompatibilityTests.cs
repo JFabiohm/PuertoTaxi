@@ -331,4 +331,44 @@ public class TripCompatibilityTests(ApiFactory factory) : IntegrationTestBase(fa
         Assert.Equal(HttpStatusCode.Conflict,
             (await driver.PostAsync($"/api/trips/{trip.Id}/accept", null)).StatusCode);
     }
+
+    [Fact]
+    public async Task Chofer_creado_sin_preferencias_explicitas_ve_y_acepta_viaje_SINPE_con_mascota()
+    {
+        var admin = await AdminClientAsync();
+        var suffix = NewSuffix();
+        var email = $"default{suffix}@test.local";
+
+        // Flujo real de alta de admin, sin PATCH de preferencias.
+        var created = await admin.PostAsJsonAsync("/api/admin/drivers", new
+        {
+            fullName = "Chofer Default " + suffix,
+            phone = NewPhone(),
+            email,
+            password = ApiFactory.DriverPassword,
+            licensePlate = "D" + suffix[..6].ToUpperInvariant(),
+            unitType = "SEDAN",
+            currentZone = "Puntarenas Centro"
+        });
+        created.EnsureSuccessStatusCode();
+        var driverDto = await ReadAsync<AdminDriverDto>(created);
+
+        var stored = await Factory.WithDbAsync(db =>
+            db.DriverProfiles.AsNoTracking().SingleAsync(d => d.UserId == driverDto.Id));
+        Assert.True(stored.AcceptsSinpe);
+        Assert.True(stored.AcceptsPets);
+
+        var auth = await LoginAsync(email, ApiFactory.DriverPassword);
+        var driver = WithToken(auth.AccessToken);
+        (await driver.PatchAsJsonAsync("/api/drivers/me/status", new { status = "Available" }))
+            .EnsureSuccessStatusCode();
+
+        var (passenger, _) = await NewPassengerAsync();
+        var trip = await CreateTripAsync(passenger, paymentMethod: "Sinpe", hasPet: true);
+
+        var available = await driver.GetFromJsonAsync<List<TripDto>>("/api/trips/available");
+        Assert.Contains(available!, t => t.Id == trip.Id);
+
+        (await driver.PostAsync($"/api/trips/{trip.Id}/accept", null)).EnsureSuccessStatusCode();
+    }
 }

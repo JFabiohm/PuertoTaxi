@@ -179,10 +179,11 @@ public class TripInvariantsTests(ApiFactory factory) : IntegrationTestBase(facto
         Assert.False(state.IsApproved);
         Assert.Equal(DriverStatus.Offline, state.ProfileStatus);
 
-        // No puede volver a ponerse disponible ni ver la bolsa de pendientes.
-        Assert.Equal(HttpStatusCode.Forbidden,
+        // No puede volver a ponerse disponible ni ver la bolsa de pendientes:
+        // el token de un chofer no aprobado se rechaza en la autenticación (401).
+        Assert.Equal(HttpStatusCode.Unauthorized,
             (await driver.PatchAsJsonAsync("/api/drivers/me/status", new { status = "Available" })).StatusCode);
-        Assert.Equal(HttpStatusCode.Forbidden,
+        Assert.Equal(HttpStatusCode.Unauthorized,
             (await driver.GetAsync("/api/trips/available")).StatusCode);
 
         // Refresh tokens revocados.
@@ -336,5 +337,89 @@ public class TripInvariantsTests(ApiFactory factory) : IntegrationTestBase(facto
         // El pasajero ya puede crear un viaje nuevo.
         var next = await NewTripAsync(passenger, "Calle 12, casa 4");
         Assert.Equal("Pending", next.Status);
+    }
+
+    [Fact]
+    public async Task Desactivar_chofer_audita_solo_viajes_realmente_cancelados()
+    {
+        var (passenger1, _) = await NewPassengerAsync();
+        var trip1 = await NewTripAsync(passenger1);
+        var (passenger2, _) = await NewPassengerAsync();
+        var trip2 = await NewTripAsync(passenger2);
+        var (passenger3, _) = await NewPassengerAsync();
+        var trip3 = await NewTripAsync(passenger3);
+
+        var (driver, driverDto, _) = await NewDriverAsync();
+        (await driver.PostAsync($"/api/trips/{trip1.Id}/accept", null)).EnsureSuccessStatusCode();
+
+        var oldCancel = DateTime.UtcNow.AddHours(-1);
+        await Factory.WithDbAsync(async db =>
+        {
+            var second = await db.Trips.SingleAsync(t => t.Id == trip2.Id);
+            second.DriverId = driverDto.Id;
+            second.Status = TripStatus.Accepted;
+            second.AcceptedAtUtc = DateTime.UtcNow;
+
+            var alreadyCancelled = await db.Trips.SingleAsync(t => t.Id == trip3.Id);
+            alreadyCancelled.DriverId = driverDto.Id;
+            alreadyCancelled.Status = TripStatus.Cancelled;
+            alreadyCancelled.CancelledAtUtc = oldCancel;
+            alreadyCancelled.CancelReason = "cancelado antes";
+            await db.SaveChangesAsync();
+        });
+
+        var admin = await AdminClientAsync();
+        var res = await admin.DeleteAsync($"/api/admin/drivers/{driverDto.Id}");
+        Assert.Equal(HttpStatusCode.NoContent, res.StatusCode);
+
+        var state = await Factory.WithDbAsync(async db =>
+        {
+            var t1 = await db.Trips.AsNoTracking().SingleAsync(t => t.Id == trip1.Id);
+            var t2 = await db.Trips.AsNoTracking().SingleAsync(t => t.Id == trip2.Id);
+            var t3 = await db.Trips.AsNoTracking().SingleAsync(t => t.Id == trip3.Id);
+            var cancelLogs = await db.AuditLogs.AsNoTracking()
+                .Where(a => a.Action == "admin.trip_cancel" && a.Entity == "Trip")
+                .Select(a => a.EntityId)
+                .ToListAsync();
+            var deactivateDetail = await db.AuditLogs.AsNoTracking()
+                .Where(a => a.Action == "admin.driver_deactivate" && a.EntityId == driverDto.Id.ToString())
+                .OrderByDescending(a => a.Id)
+                .Select(a => a.Detail)
+                .FirstAsync();
+            return (t1, t2, t3, cancelLogs, deactivateDetail);
+        });
+
+        Assert.Equal(TripStatus.Cancelled, state.t1.Status);
+        Assert.Equal(DeactivatedReason, state.t1.CancelReason);
+        Assert.Equal(TripStatus.Cancelled, state.t2.Status);
+        Assert.Equal(DeactivatedReason, state.t2.CancelReason);
+        Assert.Equal("cancelado antes", state.t3.CancelReason);
+        Assert.Equal(oldCancel, state.t3.CancelledAtUtc);
+
+        Assert.Contains(trip1.Id.ToString(), state.cancelLogs);
+        Assert.Contains(trip2.Id.ToString(), state.cancelLogs);
+        Assert.DoesNotContain(trip3.Id.ToString(), state.cancelLogs);
+        Assert.Contains(trip1.Id.ToString(), state.deactivateDetail ?? string.Empty);
+        Assert.Contains(trip2.Id.ToString(), state.deactivateDetail ?? string.Empty);
+        Assert.DoesNotContain(trip3.Id.ToString(), state.deactivateDetail ?? string.Empty);
+    }
+
+    [Fact]
+    public async Task Chofer_no_aprobado_no_puede_iniciar_sesion_ni_usar_token()
+    {
+        var (driver, driverDto, email) = await NewDriverAsync();
+        var admin = await AdminClientAsync();
+
+        var res = await admin.PutAsJsonAsync($"/api/admin/drivers/{driverDto.Id}", new { isApproved = false });
+        res.EnsureSuccessStatusCode();
+
+        Assert.Equal(HttpStatusCode.Unauthorized, (await driver.GetAsync("/api/me")).StatusCode);
+
+        var login = await Anon.PostAsJsonAsync("/api/auth/login", new
+        {
+            email,
+            password = ApiFactory.DriverPassword
+        });
+        Assert.Equal(HttpStatusCode.Unauthorized, login.StatusCode);
     }
 }

@@ -105,14 +105,18 @@ public abstract class IntegrationTestBase : IClassFixture<ApiFactory>
         var auth = await LoginAsync(email, ApiFactory.DriverPassword);
         var client = WithToken(auth.AccessToken);
 
-        // Preferencias explícitas: por defecto el perfil nace sin aceptar SINPE
-        // ni mascotas, y la compatibilidad de viajes las exige.
-        var preferences = await client.PatchAsJsonAsync("/api/drivers/me/preferences", new
+        // El alta ya nace aceptando SINPE y mascotas; solo se parchea cuando el
+        // test pide explícitamente desactivar alguna preferencia. Así las pruebas
+        // con los valores por defecto también detectan regresiones del alta.
+        if (!acceptsSinpe || !acceptsPets)
         {
-            acceptsSinpe,
-            acceptsPets
-        });
-        preferences.EnsureSuccessStatusCode();
+            var preferences = await client.PatchAsJsonAsync("/api/drivers/me/preferences", new
+            {
+                acceptsSinpe,
+                acceptsPets
+            });
+            preferences.EnsureSuccessStatusCode();
+        }
 
         if (setAvailable)
         {

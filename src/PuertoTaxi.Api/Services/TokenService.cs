@@ -109,6 +109,9 @@ public sealed class TokenService(
         if (!stored.User.IsActive)
             return (null, "user_disabled");
 
+        if (stored.User.Role == UserRole.Driver && stored.User.DriverProfile is not { IsApproved: true })
+            return (null, "driver_not_approved");
+
         var newRaw = CreateRefreshTokenRaw();
         var newHash = HashRefreshToken(newRaw);
         var refreshExpires = now.AddDays(_jwt.RefreshTokenDays);

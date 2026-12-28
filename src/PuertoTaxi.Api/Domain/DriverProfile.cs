@@ -15,8 +15,10 @@ public class DriverProfile
     public decimal? LastLng { get; set; }
     public DateTime? LastSeenUtc { get; set; }
 
-    public bool AcceptsSinpe { get; set; }
-    public bool AcceptsPets { get; set; }
+    // Por defecto el chofer acepta SINPE y mascotas; puede desactivarlo desde
+    // /api/drivers/me/preferences. El alta de admin también los inicializa en true.
+    public bool AcceptsSinpe { get; set; } = true;
+    public bool AcceptsPets { get; set; } = true;
     public string MariaStyle { get; set; } = "TIQUETE Y FECHA AL DIA";
 
     /// <summary>Un admin debe aprobar la cuenta antes de que pueda tomar viajes.</summary>

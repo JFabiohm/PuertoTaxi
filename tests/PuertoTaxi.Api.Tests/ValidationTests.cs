@@ -185,4 +185,41 @@ public class ValidationTests(ApiFactory factory) : IntegrationTestBase(factory)
 
         Assert.Equal(HttpStatusCode.Forbidden, res.StatusCode);
     }
+
+    [Theory]
+    [InlineData("data:audio/webm;base64,NO_ES_BASE64!!")]
+    [InlineData("data:audio/webm;base64,")]
+    [InlineData("data:audio/webm;codec=opus,AAAA")]
+    public async Task Audio_con_data_uri_base64_invalido_es_rechazado(string audioData)
+    {
+        var (passenger, _) = await NewPassengerAsync();
+        var trip = await NewTripAsync(passenger);
+        var (driver, _, _) = await NewDriverAsync();
+        (await driver.PostAsync($"/api/trips/{trip.Id}/accept", null)).EnsureSuccessStatusCode();
+
+        var res = await passenger.PostAsJsonAsync($"/api/trips/{trip.Id}/messages", new
+        {
+            text = (string?)null,
+            audioData
+        });
+
+        Assert.Equal(HttpStatusCode.BadRequest, res.StatusCode);
+    }
+
+    [Fact]
+    public async Task Audio_data_uri_base64_valido_es_aceptado()
+    {
+        var (passenger, _) = await NewPassengerAsync();
+        var trip = await NewTripAsync(passenger);
+        var (driver, _, _) = await NewDriverAsync();
+        (await driver.PostAsync($"/api/trips/{trip.Id}/accept", null)).EnsureSuccessStatusCode();
+
+        var res = await passenger.PostAsJsonAsync($"/api/trips/{trip.Id}/messages", new
+        {
+            text = (string?)null,
+            audioData = "data:audio/webm;base64,AAAA"
+        });
+
+        Assert.Equal(HttpStatusCode.OK, res.StatusCode);
+    }
 }

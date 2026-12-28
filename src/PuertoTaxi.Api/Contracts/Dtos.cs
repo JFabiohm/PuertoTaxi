@@ -138,7 +138,8 @@ public sealed record MessageDto(
     string SenderRole,
     string? Text,
     string? AudioData,
-    DateTime CreatedAtUtc);
+    DateTime CreatedAtUtc,
+    bool HasAudio);
 
 // ============================ EMERGENCIA ============================
 

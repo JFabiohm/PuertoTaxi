@@ -22,13 +22,14 @@ public static class DbSeeder
         // ------------------------------ admin ------------------------------
         var adminEmail = options.AdminEmail.Trim().ToLowerInvariant();
 
-        // Si hay una contraseña admin configurada, debe cumplir la política compartida
-        // antes de arrancar/seedear (sin validar una contraseña vacía que se genera).
-        if (!string.IsNullOrWhiteSpace(options.AdminPassword))
-            PasswordPolicy.EnsureValid(options.AdminPassword, "Seed:AdminPassword");
-
         if (!await db.Users.AnyAsync(u => u.Role == UserRole.Admin))
         {
+            // Solo se valida la política cuando realmente se va a crear el admin:
+            // si ya existe una cuenta admin, una Seed:AdminPassword legada/debil
+            // no debe tumbar el arranque ni cambiar la contraseña existente.
+            if (!string.IsNullOrWhiteSpace(options.AdminPassword))
+                PasswordPolicy.EnsureValid(options.AdminPassword, "Seed:AdminPassword");
+
             var password = options.AdminPassword;
 
             if (string.IsNullOrWhiteSpace(password))

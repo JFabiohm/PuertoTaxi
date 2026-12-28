@@ -65,9 +65,41 @@ if [[ "${CONNECTION_STRING:-}" == *"..."* ]]; then
   fail "Pega la connection string real de Somee en CONNECTION_STRING dentro de $ENV_FILE."
 fi
 
-if [[ "${PROXY_ENABLED:-false}" =~ ^(1|true|TRUE|yes|YES|on|ON)$ && -z "${PROXY_KNOWN_PROXIES:-}" ]]; then
-  fail "PROXY_ENABLED=true requiere PROXY_KNOWN_PROXIES con las IPs confiables del proxy."
-fi
+validate_admin_password "${SEED_ADMIN_PASSWORD:-}" "SEED_ADMIN_PASSWORD"
+
+_proxy_enabled_raw="${PROXY_ENABLED:-true}"
+_proxy_enabled="$(printf '%s' "$_proxy_enabled_raw" | tr '[:upper:]' '[:lower:]')"
+case "$_proxy_enabled" in
+  1|true|yes|on)
+    if [[ -z "${PROXY_KNOWN_PROXIES:-}" && -z "${PROXY_KNOWN_NETWORKS:-}" ]]; then
+      fail "PROXY_ENABLED=true requiere PROXY_KNOWN_PROXIES o PROXY_KNOWN_NETWORKS con los proxies confiables."
+    fi
+    if ! python3 - "${PROXY_KNOWN_PROXIES:-}" "${PROXY_KNOWN_NETWORKS:-}" <<'PY'
+import ipaddress
+import sys
+
+proxies, networks = sys.argv[1], sys.argv[2]
+for value in [v.strip() for v in proxies.split(",") if v.strip()]:
+    try:
+        ipaddress.ip_address(value)
+    except ValueError:
+        raise SystemExit(f"PROXY_KNOWN_PROXIES contiene una IP inválida: {value}")
+for value in [v.strip() for v in networks.split(",") if v.strip()]:
+    try:
+        ipaddress.ip_network(value, strict=False)
+    except ValueError:
+        raise SystemExit(f"PROXY_KNOWN_NETWORKS contiene una red CIDR inválida: {value}")
+PY
+    then
+      fail "PROXY_KNOWN_PROXIES/PROXY_KNOWN_NETWORKS deben contener IPs o redes CIDR válidas."
+    fi
+    ;;
+  0|false|no|off)
+    ;;
+  *)
+    fail "PROXY_ENABLED debe ser true o false (actual: '$_proxy_enabled_raw')."
+    ;;
+esac
 
 echo "Revisando paquetes NuGet vulnerables..."
 if ! _vuln_out="$(DOTNET_CLI_UI_LANGUAGE=en dotnet list "$ROOT/PuertoTaxi.slnx" package --vulnerable --include-transitive 2>&1)"; then

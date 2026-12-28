@@ -1,4 +1,3 @@
-using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Migrations;
 
 #nullable disable
@@ -11,8 +10,6 @@ namespace PuertoTaxi.Api.Data.Migrations
     /// Los casos en colisión (ya existe una cuenta con el canónico) se dejan
     /// sin tocar; el código de login prefiere la cuenta canónica y no duplica.
     /// </summary>
-    [DbContext(typeof(AppDbContext))]
-    [Migration("20261228120000_NormalizeLegacyPhones")]
     public partial class NormalizeLegacyPhones : Migration
     {
         /// <inheritdoc />

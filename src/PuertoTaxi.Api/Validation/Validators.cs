@@ -104,14 +104,34 @@ public sealed class SendMessageValidator : AbstractValidator<SendMessageRequest>
         RuleFor(x => x.AudioData)
             .MaximumLength(350_000)
             .WithMessage("El audio excede el tamaño máximo permitido.")
-            .Must(a => a is null || a.StartsWith("data:audio/") || IsBase64(a))
+            .Must(IsValidAudio)
             .WithMessage("Formato de audio inválido.");
+    }
+
+    private static readonly System.Text.RegularExpressions.Regex DataAudioBase64 =
+        new(@"^data:audio/[A-Za-z0-9.+-]+;base64,[A-Za-z0-9+/]+={0,2}$",
+            System.Text.RegularExpressions.RegexOptions.Compiled);
+
+    private static bool IsValidAudio(string? value)
+    {
+        if (string.IsNullOrWhiteSpace(value)) return true;
+
+        if (value.StartsWith("data:", StringComparison.OrdinalIgnoreCase))
+        {
+            if (!DataAudioBase64.IsMatch(value)) return false;
+            var comma = value.IndexOf(',');
+            if (comma < 0 || comma + 1 >= value.Length) return false;
+            return IsBase64(value[(comma + 1)..]);
+        }
+
+        return IsBase64(value);
     }
 
     private static bool IsBase64(string s)
     {
+        if (string.IsNullOrEmpty(s) || s.Length % 4 != 0) return false;
         Span<byte> buffer = new byte[s.Length];
-        return Convert.TryFromBase64String(s, buffer, out _);
+        return Convert.TryFromBase64String(s, buffer, out var written) && written > 0;
     }
 }
 

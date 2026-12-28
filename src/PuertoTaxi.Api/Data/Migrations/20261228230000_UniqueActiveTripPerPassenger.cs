@@ -12,12 +12,10 @@ namespace PuertoTaxi.Api.Data.Migrations
     /// filtrado; los estados activos equivalen a los no terminales
     /// (Completed y Cancelled).
     /// <para>
-    /// Nota para producción: si existieran pasajeros con más de un viaje
-    /// activo (por ejemplo, viajes Pending creados antes de esta regla que aún
-    /// no hayan expirado), la creación del índice fallará y esta migración no
-    /// quedará marcada como aplicada. En ese caso hay que revisar y cancelar
-    /// manualmente los duplicados y volver a ejecutar la migración; no se
-    /// modifican datos automáticamente.
+    /// Antes de crear el índice se reconcilian duplicados activos por pasajero
+    /// de forma determinista: se conserva el más reciente (CreatedAtUtc DESC,
+    /// Id DESC) y los anteriores se cancelan con motivo explícito, para que el
+    /// índice pueda crearse sobre datos históricos.
     /// </para>
     /// </summary>
     public partial class UniqueActiveTripPerPassenger : Migration
@@ -25,6 +23,25 @@ namespace PuertoTaxi.Api.Data.Migrations
         /// <inheritdoc />
         protected override void Up(MigrationBuilder migrationBuilder)
         {
+            migrationBuilder.Sql("""
+                ;WITH ViajesActivos AS (
+                    SELECT [Id],
+                           ROW_NUMBER() OVER (
+                               PARTITION BY [PassengerId]
+                               ORDER BY [CreatedAtUtc] DESC, [Id] DESC
+                           ) AS rn
+                    FROM [Trips]
+                    WHERE [Status] <> N'Completed' AND [Status] <> N'Cancelled'
+                )
+                UPDATE t
+                SET t.[Status] = N'Cancelled',
+                    t.[CancelledAtUtc] = SYSUTCDATETIME(),
+                    t.[CancelReason] = N'Cancelado automáticamente por migración: viaje activo duplicado del pasajero'
+                FROM [Trips] AS t
+                INNER JOIN ViajesActivos AS v ON v.[Id] = t.[Id]
+                WHERE v.rn > 1;
+                """);
+
             migrationBuilder.CreateIndex(
                 name: "UX_Trips_PassengerId_Active",
                 table: "Trips",

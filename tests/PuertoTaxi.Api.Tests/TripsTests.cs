@@ -251,4 +251,25 @@ public class TripsTests(ApiFactory factory) : IntegrationTestBase(factory)
 
         Assert.DoesNotContain(mineB!, t => t.Id == tripA.Id);
     }
+
+    [Fact]
+    public async Task Listado_de_mensajes_omite_payload_de_audio_pero_marca_HasAudio()
+    {
+        var (passenger, _) = await NewPassengerAsync();
+        var trip = await NewTripAsync(passenger);
+        var (driver, _, _) = await NewDriverAsync();
+        (await driver.PostAsync($"/api/trips/{trip.Id}/accept", null)).EnsureSuccessStatusCode();
+
+        var sent = await passenger.PostAsJsonAsync($"/api/trips/{trip.Id}/messages", new
+        {
+            text = (string?)null,
+            audioData = "data:audio/webm;base64,AAAA"
+        });
+        sent.EnsureSuccessStatusCode();
+
+        var messages = await driver.GetFromJsonAsync<List<MessageDto>>($"/api/trips/{trip.Id}/messages", JsonOpts);
+        var audio = Assert.Single(messages!, m => m.HasAudio);
+        Assert.Null(audio.AudioData);
+        Assert.Null(audio.Text);
+    }
 }

@@ -118,4 +118,57 @@ public class RateLimitTests
         Assert.Contains(HttpStatusCode.TooManyRequests, statuses);
         Assert.Equal((HttpStatusCode)429, statuses[^1]);
     }
+
+    [Fact]
+    public async Task Login_limita_por_cuenta_y_no_bloquea_otras_cuentas()
+    {
+        using var factory = new ApiFactory(authPermitLimit: 2, otpPermitLimit: 10_000, globalPermitLimit: 100_000);
+        var client = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+
+        for (var i = 0; i < 2; i++)
+        {
+            var res = await client.PostAsJsonAsync("/api/auth/login", new
+            {
+                email = "cuenta.a@test.local",
+                password = "Mala.12345"
+            });
+            Assert.Equal(HttpStatusCode.Unauthorized, res.StatusCode);
+        }
+
+        var limited = await client.PostAsJsonAsync("/api/auth/login", new
+        {
+            email = "cuenta.a@test.local",
+            password = "Mala.12345"
+        });
+        Assert.Equal(HttpStatusCode.TooManyRequests, limited.StatusCode);
+
+        var other = await client.PostAsJsonAsync("/api/auth/login", new
+        {
+            email = "cuenta.b@test.local",
+            password = "Mala.12345"
+        });
+        Assert.Equal(HttpStatusCode.Unauthorized, other.StatusCode);
+    }
+
+    [Fact]
+    public async Task Otp_verify_limita_por_telefono_y_no_bloquea_otro_telefono()
+    {
+        using var factory = new ApiFactory(authPermitLimit: 10_000, otpPermitLimit: 1, globalPermitLimit: 100_000);
+        var client = factory.CreateClient(new WebApplicationFactoryClientOptions { AllowAutoRedirect = false });
+        var phoneA = "5068" + Random.Shared.NextInt64(10_000_000, 99_999_999);
+        var phoneB = "5068" + Random.Shared.NextInt64(10_000_000, 99_999_999);
+
+        // otpPermitLimit=1 => límite por teléfono en verify = max(1, 1*3) = 3.
+        for (var i = 0; i < 3; i++)
+        {
+            var res = await client.PostAsJsonAsync("/api/auth/otp/verify", new { phone = phoneA, code = "000000" });
+            Assert.Equal(HttpStatusCode.BadRequest, res.StatusCode);
+        }
+
+        var limited = await client.PostAsJsonAsync("/api/auth/otp/verify", new { phone = phoneA, code = "000000" });
+        Assert.Equal(HttpStatusCode.TooManyRequests, limited.StatusCode);
+
+        var other = await client.PostAsJsonAsync("/api/auth/otp/verify", new { phone = phoneB, code = "000000" });
+        Assert.Equal(HttpStatusCode.BadRequest, other.StatusCode);
+    }
 }

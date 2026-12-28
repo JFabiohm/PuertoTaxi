@@ -38,3 +38,20 @@ load_env() {
     export "$key=$value"
   done < "$file"
 }
+
+# Política compartida con PasswordPolicy.cs: 10..128, al menos una mayúscula y un número.
+validate_admin_password() {
+  local value="${1:-}" var="${2:-SEED_ADMIN_PASSWORD}"
+  [[ -z "$value" ]] && fail "Configura $var en $ENV_FILE."
+  if (( ${#value} < 10 || ${#value} > 128 )); then
+    fail "$var debe tener entre 10 y 128 caracteres (política de contraseñas)."
+  fi
+  case "$value" in
+    *[ABCDEFGHIJKLMNOPQRSTUVWXYZ]*) ;;
+    *) fail "$var debe incluir al menos una letra mayúscula (política de contraseñas)." ;;
+  esac
+  case "$value" in
+    *[0123456789]*) ;;
+    *) fail "$var debe incluir al menos un número (política de contraseñas)." ;;
+  esac
+}
