@@ -131,3 +131,10 @@ Dentro de este directorio, OpenCode carga automáticamente `.opencode/` y `AGENT
 - `/reviewer` — revisa tus cambios locales sin modificarlos.
 - `/tester` — corre los tests y analiza fallos sin tocar código de producción.
 - También puedes pedir en lenguaje natural: «usa el subagente `reviewer`» o «usa `tester` para correr la suite».
+
+## Flujo por frentes, Hermes Kanban y test gate
+
+- **Frentes:** perfiles Hermes `ui`, `backend`, `api` (y agentes OpenCode equivalentes) con reglas comunes; contexto en el vault (`Proyectos/PuertoTaxi/Contexto.md`) y tareas en **Hermes Kanban** (`hermes kanban --board puertotaxi list`).
+- **Handoffs:** cada frente crea tareas asignadas a otro perfil y las enlaza con `hermes kanban link <padre> <hijo>`.
+- **Tests compartidos:** `tests/` (`tests/README.md`).
+- **Compuerta:** `scripts/test-gate.sh` (build + tests backend contra SQL local + frontend). `scripts/dev.sh` solo levanta la API si pasa; `deploy/somee/check.sh` la ejecuta antes de publicar. Detalle en `docs/flujo-frentes-hermes.md`.

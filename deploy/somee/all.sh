@@ -3,7 +3,7 @@ set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 
-# Regla del proyecto: nada se publica sin pasar antes la verificación.
+# Regla del proyecto: nada se publica sin pasar antes la verificación y los tests.
 "$HERE/check.sh"
 
 # Construir ambos artefactos (API en publish/ y frontend en frontend/dist)

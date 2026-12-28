@@ -11,6 +11,9 @@ ENV_FILE="${ENV_FILE:-$HERE/.env}"
 source "$HERE/env.sh"
 load_env "$ENV_FILE"
 
+# Compuerta de tests compartida (SQL local, nunca producción).
+"$ROOT/scripts/test-gate.sh"
+
 # Detectar el SDK de .NET sin hardcodear una ruta de usuario:
 # 1) DOTNET_ROOT si ya está definido; 2) $HOME/.dotnet si existe; 3) PATH.
 if [[ -z "${DOTNET_ROOT:-}" && -x "$HOME/.dotnet/dotnet" ]]; then

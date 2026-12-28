@@ -60,6 +60,11 @@ Skill de proyecto para trabajar en **PuertoTaxi** (`/home/fabiohm/Work/PuertoTax
   ```
 - La app también corre en Windows/Somee; en esta PC es Linux (Omarchy). No asumas LocalDB.
 
+## Frentes de trabajo (perfiles Hermes)
+- Frentes montados: `ui` (React/estilos/UX), `backend` (dominio/servicios/EF-SQL/validaciones) y `api` (controllers/contracts/DTOs/security/realtime). Se lanzan con `ui chat`, `backend chat`, `api chat` o `hermes -p <perfil> -z "..."`.
+- Tareas en **Hermes Kanban**, tablero `puertotaxi` (`hermes kanban --board puertotaxi list`). Handoff entre frentes: crear tarea con `--assignee <perfil>` y enlazar dependencias con `hermes kanban link <padre> <hijo>`; comentar avances con `hermes kanban comment <id> "..." --author <perfil>`.
+- Tests compartidos en `tests/` (ver `tests/README.md`); compuerta `scripts/test-gate.sh` (SQL local `puertotaxi-sql`, build frontend). `scripts/dev.sh` y `deploy/somee/check.sh` la ejecutan antes de levantar/publicar. Guía completa: `docs/flujo-frentes-hermes.md`.
+
 ## Convenciones
 - Idioma: español (es-419) en UI, mensajes, comentarios, docs e informes.
 - Código legible por secciones, manejo de errores explícito, credenciales fuera del repo (placeholders o variables de entorno).
