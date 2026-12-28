@@ -1,7 +1,7 @@
-using System.Data;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.RateLimiting;
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using PuertoTaxi.Api.Configuration;
@@ -35,6 +35,16 @@ public sealed class TripsController(
     {
         var passengerId = current.RequireId();
 
+        // Comprobación previa amigable. La garantía real contra carreras es el
+        // índice único filtrado UX_Trips_PassengerId_Active (ver catch abajo).
+        var hasActiveTrip = await db.Trips.AnyAsync(
+            t => t.PassengerId == passengerId &&
+                 (t.Status == TripStatus.Pending ||
+                  t.Status == TripStatus.Accepted ||
+                  t.Status == TripStatus.InProgress), ct);
+
+        if (hasActiveTrip) return ActiveTripConflict();
+
         var trip = new Trip
         {
             PassengerId = passengerId,
@@ -49,7 +59,18 @@ public sealed class TripsController(
         };
 
         db.Trips.Add(trip);
-        await db.SaveChangesAsync(ct);
+        try
+        {
+            await db.SaveChangesAsync(ct);
+        }
+        catch (DbUpdateException ex) when (IsUniqueActiveTripViolation(ex))
+        {
+            // Otra petición simultánea del mismo pasajero ganó la inserción.
+            // Se suelta la entidad para no dejar basura en el tracker si el
+            // DbContext se reutilizara; no se audita ni notifica un viaje fallido.
+            db.Entry(trip).State = EntityState.Detached;
+            return ActiveTripConflict();
+        }
 
         await audit.LogAsync("trip.create", "Trip", trip.Id.ToString(), ct: ct);
         await realtime.TripCreatedAsync(trip.Id, trip.Zone, ct);
@@ -270,22 +291,27 @@ public sealed class TripsController(
             ? null
             : request.Reason.Trim()[..Math.Min(request.Reason.Trim().Length, 200)];
 
+        // La cancelación no usa entidades rastreadas: se lee sin tracking y se
+        // actualiza con UPDATE condicional. Así, si la execution strategy reintenta
+        // tras un deadlock/error transitorio, el intento arranca con estado limpio
+        // y no confunde un viaje ya modificado en memoria con un 409 falso.
         var strategy = db.Database.CreateExecutionStrategy();
         var outcome = await strategy.ExecuteAsync(async () =>
         {
-            await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
-            var trip = await LoadAsync(id, ct);
+            db.ChangeTracker.Clear();
+            await using var tx = await db.Database.BeginTransactionAsync(ct);
 
+            var trip = await db.Trips.AsNoTracking().SingleOrDefaultAsync(t => t.Id == id, ct);
             if (trip is null || !CanAccess(trip))
             {
                 await tx.RollbackAsync(ct);
-                return ("not_found", trip);
+                return "not_found";
             }
 
             if (trip.Status is TripStatus.Completed or TripStatus.Cancelled)
             {
                 await tx.RollbackAsync(ct);
-                return ("finished", trip);
+                return "finished";
             }
 
             var isPassenger = trip.PassengerId == me;
@@ -296,12 +322,42 @@ public sealed class TripsController(
                 trip.Status is not (TripStatus.Pending or TripStatus.Accepted))
             {
                 await tx.RollbackAsync(ct);
-                return ("passenger_forbidden", trip);
+                return "passenger_forbidden";
             }
 
-            trip.Status = TripStatus.Cancelled;
-            trip.CancelledAtUtc = DateTime.UtcNow;
-            trip.CancelReason = reason;
+            var now = DateTime.UtcNow;
+            var pendingUpdate = db.Trips
+                .Where(t => t.Id == id &&
+                            (t.Status == TripStatus.Pending ||
+                             t.Status == TripStatus.Accepted ||
+                             t.Status == TripStatus.InProgress));
+
+            // El pasajero (que no es el chofer ni admin) no puede tocar InProgress.
+            if (!current.IsAdmin && !isDriver)
+            {
+                pendingUpdate = pendingUpdate.Where(t =>
+                    t.Status == TripStatus.Pending || t.Status == TripStatus.Accepted);
+            }
+
+            var rows = await pendingUpdate.ExecuteUpdateAsync(s => s
+                .SetProperty(t => t.Status, TripStatus.Cancelled)
+                .SetProperty(t => t.CancelledAtUtc, now)
+                .SetProperty(t => t.CancelReason, reason), ct);
+
+            if (rows == 0)
+            {
+                // Otro proceso cambió el viaje entre la lectura y el UPDATE.
+                // Se clasifica el estado real para devolver el código correcto.
+                var latest = await db.Trips.AsNoTracking().SingleOrDefaultAsync(t => t.Id == id, ct);
+                await tx.RollbackAsync(ct);
+
+                if (latest is null) return "not_found";
+                if (latest.Status is TripStatus.Completed or TripStatus.Cancelled) return "finished";
+                if (!current.IsAdmin && latest.DriverId != me && latest.PassengerId == me &&
+                    latest.Status is not (TripStatus.Pending or TripStatus.Accepted))
+                    return "passenger_forbidden";
+                return "conflict";
+            }
 
             if (trip.DriverId is not null)
             {
@@ -310,16 +366,18 @@ public sealed class TripsController(
                     .ExecuteUpdateAsync(s => s.SetProperty(d => d.Status, DriverStatus.Available), ct);
             }
 
-            await db.SaveChangesAsync(ct);
             await tx.CommitAsync(ct);
-            return ("ok", trip);
+            return "ok";
         });
 
-        if (outcome.Item1 == "not_found") return NotFound();
-        if (outcome.Item1 == "finished")
+        if (outcome == "not_found") return NotFound();
+        if (outcome == "finished")
             return Problem(statusCode: 409, title: "El viaje ya terminó");
-        if (outcome.Item1 == "passenger_forbidden")
+        if (outcome == "passenger_forbidden")
             return Problem(statusCode: 403, title: "No puedes cancelar un viaje en curso");
+        if (outcome == "conflict")
+            return Problem(statusCode: 409, title: "El viaje cambió de estado",
+                detail: "El viaje fue actualizado por otra operación. Intenta de nuevo.");
 
         await audit.LogAsync("trip.cancel", "Trip", id.ToString(), ct: ct);
         await realtime.TripUpdatedAsync(id, ct);
@@ -391,5 +449,21 @@ public sealed class TripsController(
     {
         var me = current.RequireId();
         return current.IsAdmin || trip.PassengerId == me || trip.DriverId == me;
+    }
+
+    private ObjectResult ActiveTripConflict() => Problem(
+        statusCode: StatusCodes.Status409Conflict,
+        title: "Ya tienes un viaje activo",
+        detail: "Solo puedes tener un viaje activo a la vez. Espera a que termine o cancélalo antes de pedir otro.");
+
+    /// <summary>Detecta violación de índice único en SQL Server (2601/2627).</summary>
+    private static bool IsUniqueActiveTripViolation(DbUpdateException ex)
+    {
+        for (Exception? inner = ex.InnerException; inner is not null; inner = inner.InnerException)
+        {
+            if (inner is SqlException sql && sql.Number is 2601 or 2627)
+                return true;
+        }
+        return false;
     }
 }

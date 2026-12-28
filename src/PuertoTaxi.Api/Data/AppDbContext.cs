@@ -70,6 +70,13 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
             e.HasIndex(x => new { x.Status, x.CreatedAtUtc });
             e.HasIndex(x => x.PassengerId);
             e.HasIndex(x => x.DriverId);
+            // Un solo viaje activo por pasajero. SQL Server rechaza OR en el
+            // predicado de un índice filtrado ("Incorrect syntax near 'OR'"),
+            // así que "estado activo" se expresa como AND de <> (los dos estados
+            // terminales son Completed y Cancelled), sin usar IN.
+            e.HasIndex(x => x.PassengerId, "UX_Trips_PassengerId_Active")
+                .IsUnique()
+                .HasFilter("[Status] <> 'Completed' AND [Status] <> 'Cancelled'");
 
             e.HasOne(x => x.Passenger)
              .WithMany()

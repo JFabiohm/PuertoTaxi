@@ -451,3 +451,34 @@ END;
 
 COMMIT;
 GO
+
+-- Un solo viaje activo por pasajero (índice único filtrado) sobre Trips.
+-- El filtro usa AND de <> porque SQL Server rechaza OR en el predicado de un
+-- índice filtrado; activo = no terminal (distinto de Completed y Cancelled).
+-- Nota para producción: si existieran pasajeros con más de un viaje activo
+-- (Pending/Accepted/InProgress), CREATE UNIQUE INDEX fallará y la migración
+-- no quedará marcada como aplicada; revisar y cancelar los duplicados
+-- manualmente antes de reintentar. No se modifican datos automáticamente.
+BEGIN TRANSACTION;
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261228230000_UniqueActiveTripPerPassenger'
+)
+BEGIN
+    IF NOT EXISTS (
+        SELECT * FROM sys.indexes
+        WHERE [name] = N'UX_Trips_PassengerId_Active'
+          AND [object_id] = OBJECT_ID(N'[Trips]')
+    )
+    BEGIN
+        CREATE UNIQUE INDEX [UX_Trips_PassengerId_Active]
+        ON [Trips] ([PassengerId])
+        WHERE [Status] <> 'Completed' AND [Status] <> 'Cancelled';
+    END;
+
+    INSERT INTO [__EFMigrationsHistory] ([MigrationId], [ProductVersion])
+    VALUES (N'20261228230000_UniqueActiveTripPerPassenger', N'10.0.14');
+END;
+
+COMMIT;
+GO

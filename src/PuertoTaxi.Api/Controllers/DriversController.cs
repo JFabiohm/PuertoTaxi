@@ -66,18 +66,41 @@ public sealed class DriversController(AppDbContext db, CurrentUser current, IRea
     public async Task<IActionResult> UpdateStatus(UpdateDriverStatusRequest request, CancellationToken ct)
     {
         var id = current.RequireId();
-        var profile = await db.DriverProfiles.SingleOrDefaultAsync(d => d.UserId == id, ct);
+        var target = Enum.Parse<DriverStatus>(request.Status, ignoreCase: false);
+        var now = DateTime.UtcNow;
+
+        // Actualización condicional atómica en SQL: no se puede salir de OnTrip
+        // (Available/Offline) mientras exista un viaje activo asignado. La
+        // condición viaja en el WHERE del UPDATE, así una carrera con Accept/Start
+        // no deja un estado inconsistente.
+        var query = db.DriverProfiles.Where(d => d.UserId == id && d.IsApproved);
+
+        if (target != DriverStatus.OnTrip)
+        {
+            query = query.Where(d =>
+                d.Status != DriverStatus.OnTrip ||
+                !db.Trips.Any(t => t.DriverId == id &&
+                    (t.Status == TripStatus.Accepted || t.Status == TripStatus.InProgress)));
+        }
+
+        var updated = await query.ExecuteUpdateAsync(s => s
+            .SetProperty(d => d.Status, target)
+            .SetProperty(d => d.LastSeenUtc, now), ct);
+
+        if (updated > 0) return NoContent();
+
+        // El UPDATE no afectó filas: se explica el motivo real al chofer.
+        var profile = await db.DriverProfiles.AsNoTracking()
+            .SingleOrDefaultAsync(d => d.UserId == id, ct);
+
         if (profile is null) return NotFound();
 
         if (!profile.IsApproved)
             return Problem(statusCode: 403, title: "Cuenta no aprobada",
                 detail: "Un administrador debe aprobar tu cuenta antes de conectarte.");
 
-        profile.Status = Enum.Parse<DriverStatus>(request.Status, ignoreCase: false);
-        profile.LastSeenUtc = DateTime.UtcNow;
-        await db.SaveChangesAsync(ct);
-
-        return NoContent();
+        return Problem(statusCode: 409, title: "Viaje activo",
+            detail: "No puedes cambiar tu estado mientras tengas un viaje activo. Complétalo o cancélalo primero.");
     }
 
     [HttpPatch("me/preferences")]

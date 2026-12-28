@@ -6,6 +6,7 @@ using PuertoTaxi.Api.Contracts;
 using PuertoTaxi.Api.Data;
 using PuertoTaxi.Api.Domain;
 using PuertoTaxi.Api.Mapping;
+using PuertoTaxi.Api.Realtime;
 using PuertoTaxi.Api.Security;
 using PuertoTaxi.Api.Services;
 
@@ -20,8 +21,11 @@ public sealed class AdminController(
     IPasswordHasher<User> hasher,
     AuditService audit,
     TokenService tokens,
+    IRealtimeNotifier realtime,
     ILogger<AdminController> logger) : ControllerBase
 {
+    private const string DriverDeactivatedReason = "Chofer desactivado por administración";
+
     [HttpGet("users")]
     public async Task<ActionResult<IReadOnlyList<AdminUserDto>>> Users(CancellationToken ct)
     {
@@ -149,22 +153,32 @@ public sealed class AdminController(
         if (request.UnitType is not null) user.DriverProfile.UnitType = request.UnitType.Trim();
         if (request.CurrentZone is not null) user.DriverProfile.CurrentZone = request.CurrentZone.Trim();
         if (request.IsApproved is not null) user.DriverProfile.IsApproved = request.IsApproved.Value;
+        if (request.IsActive is not null) user.IsActive = request.IsActive.Value;
 
-        if (request.IsActive is not null && request.IsActive.Value != user.IsActive)
-        {
-            user.IsActive = request.IsActive.Value;
-            if (!user.IsActive)
-            {
-                // Al desactivar, se corta la sesión y se libera el estado.
-                user.DriverProfile.Status = DriverStatus.Offline;
-                await tokens.RevokeAllForUserAsync(user.Id, ct);
-            }
-        }
+        // Un chofer desactivado o no aprobado no debe quedar disponible ni con
+        // viajes activos: se libera su estado, se cancelan sus viajes Accepted/
+        // InProgress y se revocan sus refresh tokens. Los InProgress también se
+        // cancelan porque el chofer ya no puede operar (no podría completarlos),
+        // así el pasajero no queda con un viaje sin salida.
+        var blocked = !user.IsActive || !user.DriverProfile.IsApproved;
+        if (blocked) user.DriverProfile.Status = DriverStatus.Offline;
 
         user.UpdatedAtUtc = DateTime.UtcNow;
         await db.SaveChangesAsync(ct);
 
-        await audit.LogAsync("admin.driver_update", "User", user.Id.ToString(), ct: ct);
+        var cancelledTripIds = new List<Guid>();
+        if (blocked)
+        {
+            cancelledTripIds = await CancelActiveTripsAsync(user.Id, ct);
+            await tokens.RevokeAllForUserAsync(user.Id, ct);
+        }
+
+        var detail = cancelledTripIds.Count > 0
+            ? $"viajes cancelados: {string.Join(", ", cancelledTripIds)}"
+            : null;
+        await audit.LogAsync("admin.driver_update", "User", user.Id.ToString(), detail, ct: ct);
+        await AuditAndNotifyCancelledTripsAsync(cancelledTripIds, ct);
+
         return Ok(user.ToAdminDriverDto());
     }
 
@@ -182,10 +196,50 @@ public sealed class AdminController(
         if (user.DriverProfile is not null) user.DriverProfile.Status = DriverStatus.Offline;
 
         await db.SaveChangesAsync(ct);
+        var cancelledTripIds = await CancelActiveTripsAsync(user.Id, ct);
         await tokens.RevokeAllForUserAsync(user.Id, ct);
-        await audit.LogAsync("admin.driver_deactivate", "User", user.Id.ToString(), ct: ct);
+        await audit.LogAsync("admin.driver_deactivate", "User", user.Id.ToString(),
+            cancelledTripIds.Count > 0
+                ? $"viajes cancelados: {string.Join(", ", cancelledTripIds)}"
+                : null, ct);
+        await AuditAndNotifyCancelledTripsAsync(cancelledTripIds, ct);
 
         return NoContent();
+    }
+
+    /// <summary>
+    /// Cancela los viajes Accepted/InProgress del chofer al desactivarlo o
+    /// desaprobarlo. Devuelve los Id que se intentaron cancelar para auditarlos.
+    /// </summary>
+    private async Task<List<Guid>> CancelActiveTripsAsync(Guid driverId, CancellationToken ct)
+    {
+        var tripIds = await db.Trips.AsNoTracking()
+            .Where(t => t.DriverId == driverId &&
+                        (t.Status == TripStatus.Accepted || t.Status == TripStatus.InProgress))
+            .Select(t => t.Id)
+            .ToListAsync(ct);
+
+        if (tripIds.Count == 0) return tripIds;
+
+        var now = DateTime.UtcNow;
+        await db.Trips
+            .Where(t => tripIds.Contains(t.Id) &&
+                        (t.Status == TripStatus.Accepted || t.Status == TripStatus.InProgress))
+            .ExecuteUpdateAsync(s => s
+                .SetProperty(t => t.Status, TripStatus.Cancelled)
+                .SetProperty(t => t.CancelledAtUtc, now)
+                .SetProperty(t => t.CancelReason, DriverDeactivatedReason), ct);
+
+        return tripIds;
+    }
+
+    private async Task AuditAndNotifyCancelledTripsAsync(IReadOnlyList<Guid> tripIds, CancellationToken ct)
+    {
+        foreach (var tripId in tripIds)
+        {
+            await audit.LogAsync("admin.trip_cancel", "Trip", tripId.ToString(), DriverDeactivatedReason, ct: ct);
+            await realtime.TripUpdatedAsync(tripId, ct);
+        }
     }
 
     /// <summary>

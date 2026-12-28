@@ -255,9 +255,12 @@ public class EmergencyGpsTests(ApiFactory factory) : IntegrationTestBase(factory
     [Fact]
     public async Task Con_dos_viajes_activos_asocia_el_mas_reciente()
     {
-        var (passenger, _) = await NewPassengerAsync();
-        var olderTrip = await NewTripAsync(passenger, "Calle A, casa 1");
-        var newerTrip = await NewTripAsync(passenger, "Calle B, casa 2");
+        // Un pasajero solo puede tener un viaje activo (índice único filtrado),
+        // así que los dos viajes activos del chofer vienen de pasajeros distintos.
+        var (passengerA, _) = await NewPassengerAsync();
+        var (passengerB, _) = await NewPassengerAsync();
+        var olderTrip = await NewTripAsync(passengerA, "Calle A, casa 1");
+        var newerTrip = await NewTripAsync(passengerB, "Calle B, casa 2");
         var (driver, driverDto, _) = await NewDriverAsync();
 
         var now = DateTime.UtcNow;

@@ -393,6 +393,10 @@ namespace PuertoTaxi.Api.Data.Migrations
 
                     b.HasIndex("PassengerId");
 
+                    b.HasIndex(new[] { "PassengerId" }, "UX_Trips_PassengerId_Active")
+                        .IsUnique()
+                        .HasFilter("[Status] <> 'Completed' AND [Status] <> 'Cancelled'");
+
                     b.HasIndex("Status", "CreatedAtUtc");
 
                     b.ToTable("Trips", (string)null);
