@@ -34,6 +34,7 @@ public sealed class ApiFactory : WebApplicationFactory<Program>
     public int AuthPermitLimit { get; }
     public int OtpPermitLimit { get; }
     public int GlobalPermitLimit { get; }
+    public int RefreshPermitLimit { get; } = 10_000;
 
     public const string AdminEmail = "admin@test.local";
     public const string AdminPassword = "Admin.12345";
@@ -55,6 +56,7 @@ public sealed class ApiFactory : WebApplicationFactory<Program>
         Environment.SetEnvironmentVariable("App__AuthRateLimitPerMinute", authPermitLimit.ToString());
         Environment.SetEnvironmentVariable("App__OtpRateLimitPerMinute", otpPermitLimit.ToString());
         Environment.SetEnvironmentVariable("App__GlobalRateLimitPerMinute", globalPermitLimit.ToString());
+        Environment.SetEnvironmentVariable("App__RefreshRateLimitPerMinute", RefreshPermitLimit.ToString());
         Environment.SetEnvironmentVariable("App__PendingTripSeconds", "300");
     }
 
@@ -72,7 +74,8 @@ public sealed class ApiFactory : WebApplicationFactory<Program>
             ["App:AllowedOrigins"] = "",
             ["App:AuthRateLimitPerMinute"] = AuthPermitLimit.ToString(),
             ["App:OtpRateLimitPerMinute"] = OtpPermitLimit.ToString(),
-            ["App:GlobalRateLimitPerMinute"] = GlobalPermitLimit.ToString()
+            ["App:GlobalRateLimitPerMinute"] = GlobalPermitLimit.ToString(),
+            ["App:RefreshRateLimitPerMinute"] = RefreshPermitLimit.ToString()
         }));
 
         builder.ConfigureServices(services =>

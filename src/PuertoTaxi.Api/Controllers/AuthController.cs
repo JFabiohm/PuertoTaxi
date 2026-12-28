@@ -23,11 +23,15 @@ public sealed class AuthController(
 {
     private bool SecureCookies => !env.IsDevelopment() && !env.IsEnvironment("Testing");
 
+    // Respuesta sin tokens: la sesión vive en las cookies HttpOnly.
+    private static object WithoutTokens(AuthResponse response) =>
+        new { response.User, response.AccessTokenExpiresAtUtc, response.RefreshTokenExpiresAtUtc };
+
     // El cliente web pide una respuesta sin tokens: la sesión vive en cookies
     // HttpOnly. Los clientes existentes siguen recibiendo el AuthResponse completo.
     private object ToClient(AuthResponse response) =>
         Request.Headers.ContainsKey(AuthCookies.CookieAuthHeader)
-            ? new { response.User, response.AccessTokenExpiresAtUtc, response.RefreshTokenExpiresAtUtc }
+            ? WithoutTokens(response)
             : response;
 
     /// <summary>Login de choferes y administradores (email + contraseña).</summary>
@@ -70,14 +74,21 @@ public sealed class AuthController(
             return Problem(statusCode: 429, title: "Límite diario alcanzado",
                 detail: "Se alcanzó el máximo de códigos por día para este número.");
 
+        if (error == "busy")
+            return Problem(statusCode: 503, title: "Sistema ocupado",
+                detail: "Hay otra solicitud en curso para este número. Intenta de nuevo en unos segundos.");
+
         if (error == "sms_failed")
             return Problem(statusCode: 502, title: "No se pudo enviar el código",
                 detail: "Intenta de nuevo en unos minutos.");
 
-        // En desarrollo se usa la bandera de appsettings; en producción solo se
-        // expone el código si Otp:TestMode está activo explícitamente (temporal).
-        if (config.GetValue<bool>("Otp:TestMode") ||
-            config.GetValue<bool>("Otp:ExposeCodeInDevelopment"))
+        // Solo en Development/Testing y con la bandera explícita se devuelve el
+        // código; en producción nunca se expone (el arranque rechaza esas banderas).
+        var isDevOrTest = env.IsDevelopment() || env.IsEnvironment("Testing");
+        var exposeCode = isDevOrTest &&
+            (config.GetValue<bool>("Otp:TestMode") ||
+             config.GetValue<bool>("Otp:ExposeCodeInDevelopment"));
+        if (exposeCode)
             return Accepted(new { ok = true, devCode = code });
 
         // Respuesta uniforme: no revela si el número ya existe.
@@ -113,18 +124,34 @@ public sealed class AuthController(
     /// <summary>Rota el refresh token y entrega un nuevo access token.</summary>
     [HttpPost("refresh")]
     [AllowAnonymous]
-    [EnableRateLimiting("auth")]
+    [EnableRateLimiting("refresh")]
     public async Task<IActionResult> Refresh([FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] RefreshRequest? request, CancellationToken ct)
     {
         // El navegador no conoce el refresh token: lo toma de la cookie HttpOnly.
         var raw = request?.RefreshToken;
+        var fromCookie = false;
         if (string.IsNullOrWhiteSpace(raw))
-            Request.Cookies.TryGetValue(AuthCookies.Refresh, out raw);
+            fromCookie = Request.Cookies.TryGetValue(AuthCookies.Refresh, out raw);
 
         var (response, error) = await tokens.RotateAsync(raw ?? string.Empty, current.Ip, ct);
 
         if (error is not null)
         {
+            // Concurrencia legítima o rotación recién hecha: el ganador ya emitió
+            // las cookies nuevas. NO se borran cookies aquí (el perdedor suele
+            // responder después y mataría la sesión del navegador).
+            if (error == "refresh_token_rotated_recently")
+            {
+                logger.LogInformation("Refresh concurrente o ya rotado recientemente");
+
+                if (fromCookie)
+                    return NoContent();
+
+                // Cliente legacy con refreshToken explícito: no recibe tokens nuevos.
+                return Problem(statusCode: 409, title: "Rotación en curso",
+                    detail: "Reintenta con el token más reciente.");
+            }
+
             logger.LogWarning("Refresh rechazado: {Error}", error);
             AuthCookies.Clear(Response, SecureCookies);
             return Problem(statusCode: 401, title: "Sesión inválida",
@@ -132,13 +159,17 @@ public sealed class AuthController(
         }
 
         AuthCookies.Set(Response, response!, SecureCookies);
-        return Ok(ToClient(response!));
+
+        // Si el refresh vino de la cookie, la respuesta SIEMPRE va sin tokens en el
+        // body (aunque el cliente no mande X-Cookie-Auth). Solo los clientes legacy
+        // que mandan refreshToken explícito reciben el AuthResponse completo.
+        return Ok(fromCookie ? WithoutTokens(response!) : ToClient(response!));
     }
 
     /// <summary>Revoca el refresh token actual.</summary>
     [HttpPost("logout")]
     [AllowAnonymous]
-    [EnableRateLimiting("auth")]
+    [EnableRateLimiting("refresh")]
     public async Task<IActionResult> Logout([FromBody(EmptyBodyBehavior = EmptyBodyBehavior.Allow)] RefreshRequest? request, CancellationToken ct)
     {
         var raw = request?.RefreshToken;

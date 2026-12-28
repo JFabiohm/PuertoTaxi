@@ -320,3 +320,29 @@ END;
 COMMIT;
 GO
 
+-- Normaliza teléfonos legados de 8 dígitos a 506XXXXXXXX solo si el canónico
+-- no existe. Los casos en colisión se dejan intactos para revisión manual.
+BEGIN TRANSACTION;
+IF NOT EXISTS (
+    SELECT * FROM [__EFMigrationsHistory]
+    WHERE [MigrationId] = N'20261228120000_NormalizeLegacyPhones'
+)
+BEGIN
+    UPDATE u
+    SET u.[Phone] = N'506' + u.[Phone]
+    FROM [Users] AS u
+    WHERE LEN(u.[Phone]) = 8
+      AND u.[Phone] NOT LIKE N'%[^0-9]%'
+      AND NOT EXISTS (
+          SELECT 1
+          FROM [Users] AS c
+          WHERE c.[Phone] = N'506' + u.[Phone]
+      );
+
+    INSERT INTO [__EFMigrationsHistory] ([MigrationId], [ProductVersion])
+    VALUES (N'20261228120000_NormalizeLegacyPhones', N'10.0.14');
+END;
+
+COMMIT;
+GO
+

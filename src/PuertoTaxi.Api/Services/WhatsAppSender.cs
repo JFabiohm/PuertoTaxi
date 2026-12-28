@@ -22,9 +22,8 @@ public sealed class WhatsAppSender(
     public bool IsConfigured => options.Value.IsConfigured;
     public bool IsOtpConfigured => options.Value.IsOtpConfigured;
 
-    // La Cloud API exige E.164 (+506...); en la BD se guardan solo dígitos.
-    private static string ToE164(string phone) =>
-        phone.StartsWith('+') ? phone : "+" + phone.TrimStart('+');
+    // La Cloud API exige E.164 (+506...); usa la normalización canónica de la app.
+    private static string ToE164(string phone) => PhoneNumbers.ToE164(phone);
 
     public async Task SendPassengerEmergencyAsync(
         string description,

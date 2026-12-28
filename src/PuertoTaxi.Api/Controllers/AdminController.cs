@@ -66,10 +66,10 @@ public sealed class AdminController(
     [HttpPost("drivers")]
     public async Task<ActionResult<AdminDriverDto>> CreateDriver(CreateDriverRequest request, CancellationToken ct)
     {
-        var phone = OtpService.Normalize(request.Phone);
+        var phone = PhoneNumbers.Normalize(request.Phone);
         var email = request.Email.Trim().ToLowerInvariant();
 
-        if (await db.Users.AnyAsync(u => u.Phone == phone, ct))
+        if (await PhoneExistsAsync(phone, excludeUserId: null, ct))
             return Problem(statusCode: 409, title: "Teléfono ya registrado");
 
         if (await db.Users.AnyAsync(u => u.Email == email, ct))
@@ -116,10 +116,25 @@ public sealed class AdminController(
 
         if (request.Phone is not null)
         {
-            var phone = OtpService.Normalize(request.Phone);
-            if (await db.Users.AnyAsync(u => u.Phone == phone && u.Id != id, ct))
-                return Problem(statusCode: 409, title: "Teléfono ya registrado");
-            user.Phone = phone;
+            var phone = PhoneNumbers.Normalize(request.Phone);
+            var currentPhone = PhoneNumbers.Normalize(user.Phone);
+            var isSamePhone = phone == user.Phone || phone == currentPhone;
+
+            if (!isSamePhone)
+            {
+                if (await PhoneExistsAsync(phone, excludeUserId: id, ct))
+                    return Problem(statusCode: 409, title: "Teléfono ya registrado");
+                user.Phone = phone;
+            }
+            else if (user.Phone != phone && !await PhoneExistsAsync(phone, excludeUserId: id, ct))
+            {
+                // Mismo número guardado en formato legado y el canónico está libre:
+                // se normaliza sin tocar el caso de colisión legado+canónica.
+                user.Phone = phone;
+            }
+            // Si el teléfono normalizado equivale al actual (aunque exista otra
+            // cuenta canónica en una colisión legado+canónica), es un no-op: no
+            // se devuelve 409 ni se duplica el valor canónico.
         }
 
         if (request.Email is not null)
@@ -171,6 +186,19 @@ public sealed class AdminController(
         await audit.LogAsync("admin.driver_deactivate", "User", user.Id.ToString(), ct: ct);
 
         return NoContent();
+    }
+
+    /// <summary>
+    /// Comprueba si el teléfono canónico (o su variante legada de 8 dígitos) ya
+    /// está registrado en otra cuenta.
+    /// </summary>
+    private Task<bool> PhoneExistsAsync(string canonicalPhone, Guid? excludeUserId, CancellationToken ct)
+    {
+        var legacy = PhoneNumbers.LegacyLocalVariant(canonicalPhone);
+
+        return db.Users.AnyAsync(u =>
+            (u.Phone == canonicalPhone || (legacy != null && u.Phone == legacy)) &&
+            (!excludeUserId.HasValue || u.Id != excludeUserId.Value), ct);
     }
 
     // ---------------------------------------------------------------- auditoría y métricas

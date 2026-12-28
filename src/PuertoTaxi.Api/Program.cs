@@ -230,7 +230,7 @@ builder.Services.AddRateLimiter(o =>
         {
             Status = StatusCodes.Status429TooManyRequests,
             Title = "Demasiadas solicitudes",
-            Detail = "Espera un minuto antes de volver a solicitar un código."
+            Detail = "Demasiadas solicitudes. Espera un minuto antes de intentar de nuevo."
         }, cancellationToken);
     };
 
@@ -238,6 +238,14 @@ builder.Services.AddRateLimiter(o =>
         new FixedWindowRateLimiterOptions
         {
             PermitLimit = appOptions.AuthRateLimitPerMinute,
+            Window = TimeSpan.FromMinutes(1),
+            QueueLimit = 0
+        }));
+
+    o.AddPolicy("refresh", ctx => RateLimitPartition.GetFixedWindowLimiter(ClientKey(ctx), _ =>
+        new FixedWindowRateLimiterOptions
+        {
+            PermitLimit = Math.Max(1, appOptions.RefreshRateLimitPerMinute),
             Window = TimeSpan.FromMinutes(1),
             QueueLimit = 0
         }));
@@ -253,7 +261,7 @@ builder.Services.AddRateLimiter(o =>
     o.AddPolicy("otp-verify", ctx => RateLimitPartition.GetFixedWindowLimiter(ClientKey(ctx), _ =>
         new FixedWindowRateLimiterOptions
         {
-            PermitLimit = Math.Max(10, appOptions.OtpRateLimitPerMinute * 3),
+            PermitLimit = Math.Max(1, appOptions.OtpRateLimitPerMinute * 3),
             Window = TimeSpan.FromMinutes(1),
             QueueLimit = 0
         }));
@@ -336,6 +344,19 @@ builder.Services.AddHealthChecks()
     .AddCheck<SqlServerHealthCheck>("sql", tags: ["ready"]);
 
 var app = builder.Build();
+
+// ---------------------------------------------------------------- guard de seguridad OTP
+// Fuera de Development/Testing no se permite el modo prueba de OTP (devuelve el
+// código en la respuesta sin enviarlo) ni exponer el código en la respuesta.
+if (!app.Environment.IsDevelopment() && !app.Environment.IsEnvironment("Testing"))
+{
+    var otpTestMode = builder.Configuration.GetValue<bool>("Otp:TestMode");
+    var otpExposeCode = builder.Configuration.GetValue<bool>("Otp:ExposeCodeInDevelopment");
+
+    if (otpTestMode || otpExposeCode)
+        throw new InvalidOperationException(
+            "Otp:TestMode/Otp:ExposeCodeInDevelopment no están permitidos fuera de Development/Testing.");
+}
 
 // ---------------------------------------------------------------- migraciones + seed
 if (!app.Environment.IsEnvironment("Testing"))

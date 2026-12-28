@@ -11,6 +11,15 @@ source "$HERE/env.sh"
 
 load_env "$ENV_FILE"
 
+# Seguridad: el modo prueba de OTP (devuelve el código en la respuesta) está
+# prohibido en producción. La API también lo rechaza al arrancar.
+_otp_test_mode="$(printf '%s' "${OTP_TEST_MODE:-}" | tr '[:upper:]' '[:lower:]')"
+case "$_otp_test_mode" in
+  1|true|yes|on)
+    fail "OTP_TEST_MODE=true no está permitido en producción. Pon OTP_TEST_MODE=false en $ENV_FILE."
+    ;;
+esac
+
 # Aceptar SOMEE_HOST con o sin esquema/barra final.
 SOMEE_HOST="${SOMEE_HOST:-}"
 SOMEE_HOST="${SOMEE_HOST#http://}"
@@ -132,8 +141,8 @@ variables = [
     ("Seed__DemoData", "false"),
     ("App__AllowedOrigins", val("FRONTEND_ORIGINS")),
     ("App__RequireHttps", "true" if truthy("SOMEE_HTTPS") else "false"),
-    # Temporal: devuelve el OTP en la respuesta y no envía SMS. Solo para pruebas.
-    ("Otp__TestMode", "true" if truthy("OTP_TEST_MODE") else "false"),
+    # Seguridad: en producción SIEMPRE false (el modo prueba está prohibido).
+    ("Otp__TestMode", "false"),
 ]
 
 if truthy("SOMEE_HTTPS"):
@@ -146,6 +155,8 @@ for source, target in (
     ("WHATSAPP_GRAPH_API_VERSION", "WhatsApp__GraphApiVersion"),
     ("WHATSAPP_OTP_TEMPLATE_NAME", "WhatsApp__OtpTemplateName"),
     ("WHATSAPP_OTP_TEMPLATE_LANGUAGE", "WhatsApp__OtpTemplateLanguage"),
+    ("SMS_WEBHOOK_URL", "Sms__WebhookUrl"),
+    ("SMS_TOKEN", "Sms__Token"),
 ):
     if val(source):
         variables.append((target, val(source)))

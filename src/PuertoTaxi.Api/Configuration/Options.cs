@@ -10,6 +10,17 @@ public sealed class JwtOptions
     public int AccessTokenMinutes { get; set; } = 60;
     public int RefreshTokenDays { get; set; } = 30;
 
+    /// <summary>
+    /// Ventana de gracia (en segundos) tras rotar un refresh token en la que
+    /// volver a presentar el token anterior se trata como concurrencia legítima
+    /// y NO se revoca la cadena de la sesión. Pasado ese tiempo se considera
+    /// reuso real (posible robo) y se revoca la cadena completa.
+    /// Compromiso: una ventana más larga reduce falsos positivos por pestañas
+    /// concurrentes, pero amplía el tiempo en que un token robado sigue siendo
+    /// aceptado sin revocar la sesión; por eso se limita a 60 segundos.
+    /// </summary>
+    public int RefreshReuseGraceSeconds { get; set; } = 10;
+
     public void Validate()
     {
         if (string.IsNullOrWhiteSpace(Key) || Key.Length < 32)
@@ -18,6 +29,10 @@ public sealed class JwtOptions
                 "Configúrala con 'dotnet user-secrets' o una variable de entorno.");
         if (AccessTokenMinutes is < 5 or > 1440)
             throw new InvalidOperationException("Jwt:AccessTokenMinutes debe estar entre 5 y 1440.");
+        if (RefreshReuseGraceSeconds is < 0 or > 60)
+            throw new InvalidOperationException(
+                "Jwt:RefreshReuseGraceSeconds debe estar entre 0 y 60 segundos " +
+                "(ventana de gracia para reintentos concurrentes de refresh).");
     }
 }
 
@@ -31,10 +46,19 @@ public sealed class OtpOptions
     public int MaxPerDay { get; set; } = 10;
 
     /// <summary>
+    /// Espera máxima (milisegundos) para obtener el bloqueo de teléfono en SQL
+    /// Server (sp_getapplock). Si expira, la solicitud devuelve error "busy".
+    /// </summary>
+    public int RequestLockTimeoutMilliseconds { get; set; } = 5000;
+
+    /// <summary>
     /// Modo temporal para probar sin proveedor de SMS: no envía nada y devuelve
-    /// el código en la respuesta. Nunca activar en un sitio público real.
+    /// el código en la respuesta. El arranque lo rechaza fuera de Development/Testing.
     /// </summary>
     public bool TestMode { get; set; }
+
+    /// <summary>Expone el código OTP en la respuesta (solo permitido en Development/Testing).</summary>
+    public bool ExposeCodeInDevelopment { get; set; }
 }
 
 public sealed class SeedOptions
@@ -64,6 +88,7 @@ public sealed class AppOptions
     public int ChatRetentionHours { get; set; } = 24;
 
     public int AuthRateLimitPerMinute { get; set; } = 5;
+    public int RefreshRateLimitPerMinute { get; set; } = 60;
     public int OtpRateLimitPerMinute { get; set; } = 4;
     public int ChatRateLimitPerMinute { get; set; } = 40;
 }

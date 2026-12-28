@@ -1,5 +1,6 @@
 using FluentValidation;
 using PuertoTaxi.Api.Contracts;
+using PuertoTaxi.Api.Services;
 
 namespace PuertoTaxi.Api.Validation;
 
@@ -45,7 +46,7 @@ public sealed class OtpRequestValidator : AbstractValidator<OtpRequestDto>
             .WithMessage("El teléfono debe tener entre 8 y 15 dígitos.");
     }
 
-    internal static string Digits(string? s) => new((s ?? string.Empty).Where(char.IsDigit).ToArray());
+    internal static string Digits(string? s) => PhoneNumbers.Digits(s);
 }
 
 public sealed class OtpVerifyValidator : AbstractValidator<OtpVerifyRequest>

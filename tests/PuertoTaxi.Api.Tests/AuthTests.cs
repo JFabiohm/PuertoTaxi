@@ -1,5 +1,8 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Security.Cryptography;
+using System.Text;
+using Microsoft.EntityFrameworkCore;
 using PuertoTaxi.Api.Contracts;
 using Xunit;
 
@@ -80,6 +83,15 @@ public class AuthTests(ApiFactory factory) : IntegrationTestBase(factory)
         var rotated = await ReadAsync<AuthResponse>(first);
 
         Assert.NotEqual(auth.RefreshToken, rotated.RefreshToken);
+
+        // Fuera de la ventana de gracia el reuso se considera robo real.
+        var oldHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(auth.RefreshToken)));
+        await Factory.WithDbAsync(async db =>
+        {
+            var old = await db.RefreshTokens.SingleAsync(t => t.TokenHash == oldHash);
+            old.RevokedAtUtc = DateTime.UtcNow.AddMinutes(-5);
+            await db.SaveChangesAsync();
+        });
 
         // Reusar el token viejo debe fallar...
         var reuse = await Anon.PostAsJsonAsync("/api/auth/refresh", new { refreshToken = auth.RefreshToken });

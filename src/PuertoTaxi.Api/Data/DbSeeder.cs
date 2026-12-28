@@ -40,7 +40,7 @@ public static class DbSeeder
             var admin = new User
             {
                 Email = adminEmail,
-                Phone = OtpService.Normalize(options.AdminPhone),
+                Phone = PhoneNumbers.Normalize(options.AdminPhone),
                 FullName = "Central de Radio Puerto Taxi",
                 Role = UserRole.Admin,
                 PhoneVerifiedAtUtc = DateTime.UtcNow
