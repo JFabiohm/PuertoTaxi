@@ -60,6 +60,10 @@ export default function LocationPicker({
   // Última coordenada emitida por este componente; permite distinguir cambios
   // externos (reset del viaje) de los que el propio mapa/GPS ya reflejan.
   const lastEmittedRef = useRef(undefined)
+  // Marca si el próximo cambio de selectionKey viene de fuera (padre/reset)
+  // para recentrar el mapa; el efecto de sincronización lo calcula antes de
+  // actualizar lastEmittedRef y el efecto del marcador lo consume.
+  const externalChangeRef = useRef(false)
 
   const hasLocation = isValidCoordinatePair(latitude, longitude)
   const coords = hasLocation ? normalizeCoordinates(latitude, longitude) : null
@@ -77,14 +81,18 @@ export default function LocationPicker({
 
   function emitChange(next) {
     const normalized = next ? normalizeCoordinates(next.latitude, next.longitude) : null
-    lastEmittedRef.current = normalized ? `${normalized.latitude},${normalized.longitude}` : null
+    lastEmittedRef.current = normalized ? `${normalized.latitude},${normalized.longitude}` : ''
     onChangeRef.current?.(normalized || { latitude: null, longitude: null })
   }
 
   // Sincroniza los campos solo ante cambios externos (carga inicial, reset tras
   // enviar el viaje); las ediciones locales conservan el texto tal cual.
   useEffect(() => {
-    if (selectionKey === lastEmittedRef.current) return
+    if (selectionKey === lastEmittedRef.current) {
+      externalChangeRef.current = false
+      return
+    }
+    externalChangeRef.current = true
     lastEmittedRef.current = selectionKey
     if (coords) {
       setLatText(String(coords.latitude))
@@ -150,16 +158,23 @@ export default function LocationPicker({
   useEffect(() => {
     const map = mapRef.current
     if (!map) return
+    const externalChange = externalChangeRef.current
+    externalChangeRef.current = false
+
     if (!selectionKey) {
       if (markerRef.current) {
         map.removeLayer(markerRef.current)
         markerRef.current = null
       }
+      if (externalChange) {
+        map.setView([DEFAULT_MAP_CENTER.latitude, DEFAULT_MAP_CENTER.longitude], DEFAULT_MAP_ZOOM, {
+          animate: !prefersReducedMotion(),
+        })
+      }
       return
     }
 
     const [lat, lng] = selectionKey.split(',').map(Number)
-    const externalChange = lastEmittedRef.current !== selectionKey
     if (markerRef.current) {
       markerRef.current.setLatLng([lat, lng])
       if (externalChange) {
