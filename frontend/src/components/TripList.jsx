@@ -1,4 +1,5 @@
 import { paymentLabel, tripStatusClass, tripStatusLabel } from '../labels'
+import { openStreetMapUrl } from '../location'
 
 export default function TripList({
   trips = [],
@@ -16,6 +17,7 @@ export default function TripList({
         const canCancel = item.status === 'Pending' || item.status === 'Accepted'
         const canChat = item.status === 'Accepted' || item.status === 'InProgress'
         const hasActions = (canChat && onChat) || (canCancel && onCancel)
+        const mapUrl = openStreetMapUrl(item.pickupLatitude, item.pickupLongitude)
 
         return (
           <article className="trip" key={item.id}>
@@ -27,6 +29,11 @@ export default function TripList({
                 {item.driverPlate ? ` · Placa: ${item.driverPlate}` : ''}
                 {item.paymentMethod ? ` · Pago: ${paymentLabel(item.paymentMethod)}` : ''}
               </small>
+              {mapUrl && (
+                <a className="trip-map-link" href={mapUrl} target="_blank" rel="noreferrer">
+                  Ver ubicación en mapa
+                </a>
+              )}
             </div>
             <div className="trip-controls">
               <span className={`status ${tripStatusClass(item.status)}`}>{tripStatusLabel(item.status)}</span>

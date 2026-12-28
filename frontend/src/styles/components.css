@@ -679,3 +679,134 @@ tbody tr:last-child td {
 .chat-form textarea {
   min-height: 70px;
 }
+
+/* Ubicación de recogida (mapa Leaflet/OpenStreetMap) */
+.location-picker {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.location-picker__title {
+  margin: 0;
+  color: var(--color-text);
+  font-size: .92rem;
+  font-weight: 700;
+}
+
+.location-picker .help-text {
+  margin: 0;
+}
+
+.location-picker__map {
+  position: relative;
+  z-index: 0;
+  isolation: isolate;
+  width: 100%;
+  height: 300px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-muted);
+  overflow: hidden;
+}
+
+.location-picker__map.leaflet-container {
+  font-family: var(--font-sans);
+  font-size: var(--text-xs);
+  line-height: 1.4;
+}
+
+.location-picker__map.is-disabled {
+  pointer-events: none;
+  opacity: .7;
+}
+
+.location-picker__map:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+}
+
+/* Marcador propio con SVG inline (sin imágenes externas de Leaflet) */
+.location-pin {
+  background: transparent;
+  border: 0;
+}
+
+.location-pin__svg {
+  display: block;
+  filter: drop-shadow(0 2px 3px rgba(0, 0, 0, .35));
+}
+
+.location-pin__shape {
+  fill: var(--color-brand);
+  stroke: #ffffff;
+  stroke-width: 2;
+}
+
+.location-pin__dot {
+  fill: #ffffff;
+}
+
+.location-picker__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.location-picker__status {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.location-picker__message {
+  margin: 0;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+  font-size: var(--text-sm);
+  line-height: 1.4;
+}
+
+.location-picker__message.is-error {
+  background: var(--color-danger-tint);
+  border-color: var(--color-danger-line);
+  color: var(--color-danger);
+}
+
+.location-picker__message.is-success {
+  background: var(--color-success-tint);
+  border-color: var(--color-success-line);
+  color: var(--color-success);
+}
+
+.location-picker__manual {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3);
+}
+
+.location-picker__manual label {
+  font-size: .85rem;
+}
+
+.trip-map-link {
+  display: inline-block;
+  margin-top: 6px;
+  color: var(--color-brand);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.trip-map-link:hover {
+  color: var(--color-brand-hover);
+}
+
+.trip-map-link:focus-visible {
+  outline: 2px solid var(--color-focus);
+  outline-offset: 2px;
+  border-radius: var(--radius-sm);
+}

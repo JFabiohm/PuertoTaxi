@@ -31,9 +31,11 @@ public sealed class SecurityHeadersMiddleware(RequestDelegate next)
         else
         {
             // Cliente web propio (archivos estáticos): sin inline, mismo origen.
+            // La UI propia puede usar mapas (tiles https) y los estilos inline
+            // que requiere Leaflet; alineado con frontend/public/_headers.
             headers["Content-Security-Policy"] =
-                "default-src 'self'; script-src 'self'; style-src 'self'; " +
-                "img-src 'self' data: blob:; font-src 'self'; " +
+                "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; " +
+                "img-src 'self' data: blob: https:; font-src 'self' data:; " +
                 "connect-src 'self' ws: wss:; media-src 'self' blob:; " +
                 "frame-ancestors 'none'; base-uri 'self'; form-action 'self'";
         }

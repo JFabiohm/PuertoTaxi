@@ -54,6 +54,8 @@ public sealed class TripsController(
             HasPet = request.HasPet,
             MariaStyle = string.IsNullOrWhiteSpace(request.MariaStyle) ? "TIQUETE Y FECHA AL DIA" : request.MariaStyle.Trim(),
             UnitType = UnitTypes.Normalize(request.UnitType) ?? UnitTypes.Any,
+            PickupLatitude = RoundCoordinate(request.PickupLatitude),
+            PickupLongitude = RoundCoordinate(request.PickupLongitude),
             Status = TripStatus.Pending,
             ExpiresAtUtc = DateTime.UtcNow.AddSeconds(_app.PendingTripSeconds)
         };
@@ -137,11 +139,14 @@ public sealed class TripsController(
             .Take(20)
             .ToListAsync(ct);
 
-        // La dirección exacta NO se revela hasta aceptar el viaje.
+        // La dirección exacta y las coordenadas NO se revelan hasta aceptar el
+        // viaje: así no se filtra el punto exacto de recogida en la bolsa.
         return Ok(trips.Select(t => t.ToTripDto() with
         {
             ExactAddress = "Se revela al aceptar el viaje",
-            PassengerPhoneMasked = null
+            PassengerPhoneMasked = null,
+            PickupLatitude = null,
+            PickupLongitude = null
         }).ToList());
     }
 
@@ -528,4 +533,9 @@ public sealed class TripsController(
         }
         return false;
     }
+
+    // La columna es decimal(9,6): redondea en servidor para que la respuesta
+    // de creación coincida con lo que luego devuelve la base de datos.
+    private static decimal? RoundCoordinate(decimal? value) =>
+        value is null ? null : Math.Round(value.Value, 6, MidpointRounding.AwayFromZero);
 }

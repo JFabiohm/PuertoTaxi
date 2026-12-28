@@ -14,6 +14,8 @@ import TripRequestForm from './components/TripRequestForm'
 const emptyTrip = {
   zone: 'Puntarenas Centro',
   exactAddress: '',
+  pickupLatitude: null,
+  pickupLongitude: null,
   paymentMethod: 'Sinpe',
   hasPet: false,
   mariaStyle: 'TIQUETE Y FECHA AL DIA',

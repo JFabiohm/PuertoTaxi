@@ -50,7 +50,9 @@ public static class DtoMapper
         t.StartedAtUtc,
         t.CompletedAtUtc,
         t.CancelledAtUtc,
-        t.CancelReason);
+        t.CancelReason,
+        t.PickupLatitude,
+        t.PickupLongitude);
 
     public static MessageDto ToMessageDto(this TripMessage m, bool includeAudio = true) => new(
         m.Id, m.TripId, m.SenderId, m.SenderRole.ToString(), m.Text,

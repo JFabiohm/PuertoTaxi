@@ -14,7 +14,7 @@ cp .env.example .env
 npm run dev
 ```
 
-Ajusta `VITE_API_URL` en `.env` si la API corre en otra dirección. En `.env.example` solo importa `VITE_API_URL`; el frontend no lee las variables `VITE_FIREBASE_*`.
+Ajusta `VITE_API_URL` en `.env` si la API corre en otra dirección. En `.env.example` solo importa `VITE_API_URL`; el frontend no lee las variables `VITE_FIREBASE_*`. Opcionalmente puedes definir `VITE_MAP_TILE_URL` para usar otro servidor de tiles del mapa; por defecto se usan los tiles públicos de OpenStreetMap (`https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png`), permitidos por `img-src` en la CSP.
 
 Comandos disponibles:
 
@@ -26,7 +26,7 @@ npm run preview  # sirve localmente el build de dist/
 
 ## Roles y pruebas por rol
 
-- **Pasajero:** solicita un código OTP por teléfono, inicia sesión, crea y consulta viajes, y puede enviar una emergencia con su ubicación a la central por WhatsApp.
+- **Pasajero:** marca la ubicación de recogida en un mapa interactivo (con GPS del navegador o coordenadas manuales), solicita un código OTP por teléfono, inicia sesión, crea y consulta viajes, y puede enviar una emergencia con su ubicación a la central por WhatsApp.
 - **Chofer:** inicia sesión con correo y contraseña, cambia su disponibilidad, consulta peticiones, acepta/inicia/completa viajes, envía su ubicación y activa una alerta 10-33.
 - **Administrador:** consulta estadísticas, peticiones, viajes activos, choferes activos con ubicación, pasajeros y emergencias; crea, edita y desactiva choferes.
 
@@ -71,7 +71,9 @@ La plantilla de autenticación de WhatsApp se sigue llamando `puertotaxi_otp` (n
 - `src/App.jsx`: landing pública, modal de acceso, panel de pasajero, navegación y pie.
 - `src/api.js`: cliente `fetch` y catálogo de endpoints.
 - `src/labels.js`: etiquetas en español para valores crudos de la API, zonas y tipos de unidad.
-- `src/components/`: `AdminPanel`, `DriverPanel`, `DriverTripLists`, `TripRequestForm`, `TripList`, `DataTable`, `Modal`, `Feedback` y `Brand`.
+- `src/components/`: `AdminPanel`, `DriverPanel`, `DriverTripLists`, `TripRequestForm`, `LocationPicker`, `TripList`, `DataTable`, `Modal`, `Feedback` y `Brand`.
+- `src/location.js`: validación y formato de coordenadas de recogida y enlaces a OpenStreetMap.
+- El mapa de recogida usa `leaflet` (CSS empaquetado, sin CDN); el marcador es un `divIcon` propio con SVG inline.
 - `src/styles.css` + `src/styles/`: tokens, tema claro/oscuro, base, layout, componentes y responsive.
 
 ## Publicación en Netlify

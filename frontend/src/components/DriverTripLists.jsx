@@ -1,4 +1,5 @@
 import { paymentLabel, tripStatusClass, tripStatusLabel, unitTypeLabel } from '../labels'
+import { openStreetMapUrl } from '../location'
 
 export function AvailableRequests({ available, loaded, loading, onRefresh, onAccept }) {
   return (
@@ -17,23 +18,33 @@ export function AvailableRequests({ available, loaded, loading, onRefresh, onAcc
         <p className="empty">No hay peticiones disponibles.</p>
       ) : (
         <div className="trip-list">
-          {available.map((trip) => (
-            <article className="trip" key={trip.id}>
-              <div>
-                <strong>{trip.zone}</strong>
-                <p>{trip.exactAddress}</p>
-                <small>{paymentLabel(trip.paymentMethod)} · {unitTypeLabel(trip.unitType)}</small>
-              </div>
-              <button
-                type="button"
-                className="primary"
-                disabled={loading}
-                onClick={() => onAccept(trip)}
-              >
-                Aceptar
-              </button>
-            </article>
-          ))}
+          {available.map((trip) => {
+            // La bolsa de peticiones puede venir sin coordenadas; solo se
+            // enlaza el mapa cuando la API las expone.
+            const mapUrl = openStreetMapUrl(trip.pickupLatitude, trip.pickupLongitude)
+            return (
+              <article className="trip" key={trip.id}>
+                <div>
+                  <strong>{trip.zone}</strong>
+                  <p>{trip.exactAddress}</p>
+                  <small>{paymentLabel(trip.paymentMethod)} · {unitTypeLabel(trip.unitType)}</small>
+                  {mapUrl && (
+                    <a className="trip-map-link" href={mapUrl} target="_blank" rel="noreferrer">
+                      Ver ubicación en mapa
+                    </a>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  className="primary"
+                  disabled={loading}
+                  onClick={() => onAccept(trip)}
+                >
+                  Aceptar
+                </button>
+              </article>
+            )
+          })}
         </div>
       )}
     </section>
@@ -65,12 +76,19 @@ export function ServicesList({
         <p className="empty">No tienes servicios activos.</p>
       ) : (
         <div className="trip-list">
-          {trips.map((trip) => (
-            <article className="trip trip-column" key={trip.id}>
+          {trips.map((trip) => {
+            const mapUrl = openStreetMapUrl(trip.pickupLatitude, trip.pickupLongitude)
+            return (
+              <article className="trip trip-column" key={trip.id}>
               <div className="trip-content">
                 <strong>{trip.zone}</strong>
                 <p>{trip.exactAddress}</p>
                 <span className={`status ${tripStatusClass(trip.status)}`}>{tripStatusLabel(trip.status)}</span>
+                {mapUrl && (
+                  <a className="trip-map-link" href={mapUrl} target="_blank" rel="noreferrer">
+                    Ver ubicación en mapa
+                  </a>
+                )}
               </div>
               <div className="trip-actions">
                 {onChat && (trip.status === 'Accepted' || trip.status === 'InProgress') && (
@@ -117,7 +135,8 @@ export function ServicesList({
                 )}
               </div>
             </article>
-          ))}
+            )
+          })}
         </div>
       )}
     </section>

@@ -17,6 +17,11 @@ public class Trip
     public string MariaStyle { get; set; } = "TIQUETE Y FECHA AL DIA";
     public string UnitType { get; set; } = "CUALQUIERA";
 
+    // Coordenadas GPS opcionales del punto de recogida. Nullables para no romper
+    // viajes ni clientes anteriores que no las envían.
+    public decimal? PickupLatitude { get; set; }
+    public decimal? PickupLongitude { get; set; }
+
     public TripStatus Status { get; set; } = TripStatus.Pending;
     public decimal? Price { get; set; }
 

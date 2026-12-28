@@ -92,13 +92,17 @@ public sealed record AdminUserDto(
 
 // ============================ VIAJES ============================
 
+// Coordenadas opcionales al final: los clientes viejos que no las envían
+// siguen funcionando y quedan en null.
 public sealed record CreateTripRequest(
     string Zone,
     string ExactAddress,
     PaymentMethod PaymentMethod,
     bool HasPet,
     string? MariaStyle,
-    string? UnitType);
+    string? UnitType,
+    decimal? PickupLatitude = null,
+    decimal? PickupLongitude = null);
 
 public sealed record TripDto(
     Guid Id,
@@ -121,7 +125,9 @@ public sealed record TripDto(
     DateTime? StartedAtUtc,
     DateTime? CompletedAtUtc,
     DateTime? CancelledAtUtc,
-    string? CancelReason);
+    string? CancelReason,
+    decimal? PickupLatitude,
+    decimal? PickupLongitude);
 
 public sealed record CancelTripRequest(string? Reason);
 

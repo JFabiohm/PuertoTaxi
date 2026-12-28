@@ -653,3 +653,32 @@ BEGIN CATCH
     THROW;
 END CATCH;
 GO
+
+-- Coordenadas opcionales de recogida del viaje (nullable para compatibilidad).
+BEGIN TRY
+    BEGIN TRANSACTION;
+    IF NOT EXISTS (
+        SELECT * FROM [__EFMigrationsHistory]
+        WHERE [MigrationId] = N'20261229010000_TripPickupLocation'
+    )
+    BEGIN
+        IF COL_LENGTH(N'Trips', N'PickupLatitude') IS NULL
+        BEGIN
+            ALTER TABLE [Trips] ADD [PickupLatitude] decimal(9,6) NULL;
+        END;
+
+        IF COL_LENGTH(N'Trips', N'PickupLongitude') IS NULL
+        BEGIN
+            ALTER TABLE [Trips] ADD [PickupLongitude] decimal(9,6) NULL;
+        END;
+
+        INSERT INTO [__EFMigrationsHistory] ([MigrationId], [ProductVersion])
+        VALUES (N'20261229010000_TripPickupLocation', N'10.0.14');
+    END;
+    COMMIT TRANSACTION;
+END TRY
+BEGIN CATCH
+    IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+    THROW;
+END CATCH;
+GO

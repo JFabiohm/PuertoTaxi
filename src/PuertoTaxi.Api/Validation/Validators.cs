@@ -85,6 +85,27 @@ public sealed class CreateTripValidator : AbstractValidator<CreateTripRequest>
             .Must(UnitTypes.IsValidOrEmpty)
             .WithMessage(UnitTypes.InvalidMessage)
             .When(x => x.UnitType is not null);
+
+        // Coordenadas de recogida opcionales (compatibilidad con clientes viejos).
+        // Si vienen, deben venir ambas y ser un punto real.
+        RuleFor(x => x)
+            .Must(x => x.PickupLatitude.HasValue == x.PickupLongitude.HasValue)
+            .WithMessage("Debes enviar latitud y longitud juntas.");
+
+        RuleFor(x => x.PickupLatitude)
+            .InclusiveBetween(-90m, 90m)
+            .WithMessage("La latitud de recogida debe estar entre -90 y 90.")
+            .When(x => x.PickupLatitude.HasValue);
+
+        RuleFor(x => x.PickupLongitude)
+            .InclusiveBetween(-180m, 180m)
+            .WithMessage("La longitud de recogida debe estar entre -180 y 180.")
+            .When(x => x.PickupLongitude.HasValue);
+
+        // (0,0) es la coordenada centinela del frontend antiguo: no es una ubicación real.
+        RuleFor(x => x)
+            .Must(x => !(x.PickupLatitude == 0m && x.PickupLongitude == 0m))
+            .WithMessage("La ubicación de recogida no es válida. Activa el GPS e intenta de nuevo.");
     }
 }
 

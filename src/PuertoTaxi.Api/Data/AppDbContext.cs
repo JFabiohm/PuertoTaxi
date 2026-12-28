@@ -66,6 +66,8 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
             e.Property(x => x.Status).HasConversion<string>().HasMaxLength(20);
             e.Property(x => x.Price).HasPrecision(10, 2);
             e.Property(x => x.CancelReason).HasMaxLength(200);
+            e.Property(x => x.PickupLatitude).HasPrecision(9, 6);
+            e.Property(x => x.PickupLongitude).HasPrecision(9, 6);
 
             e.HasIndex(x => new { x.Status, x.CreatedAtUtc });
             // MaintenanceService expira viajes Pending por ExpiresAtUtc.
