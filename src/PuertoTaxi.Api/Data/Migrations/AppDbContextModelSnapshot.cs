@@ -92,6 +92,9 @@ namespace PuertoTaxi.Api.Data.Migrations
                         .HasPrecision(9, 6)
                         .HasColumnType("decimal(9,6)");
 
+                    b.Property<DateTime?>("LastLocationUtc")
+                        .HasColumnType("datetime2");
+
                     b.Property<DateTime?>("LastSeenUtc")
                         .HasColumnType("datetime2");
 

@@ -5,6 +5,12 @@
 // Centro inicial del mapa: Puntarenas, Costa Rica.
 export const DEFAULT_MAP_CENTER = { latitude: 9.9763, longitude: -84.8384 }
 export const DEFAULT_MAP_ZOOM = 14
+export const LOCATION_STALE_MS = 5 * 60 * 1000
+
+// Tiles de OpenStreetMap, configurables con VITE_MAP_TILE_URL. La CSP solo
+// permite imágenes https, así que no se cargan scripts ni fuentes de mapas.
+export const MAP_TILE_URL = import.meta.env.VITE_MAP_TILE_URL || 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png'
+export const MAP_ATTRIBUTION = '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap</a>'
 
 export function toCoordinateNumber(value) {
   if (value === null || value === undefined) return null

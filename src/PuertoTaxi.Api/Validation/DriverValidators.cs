@@ -10,6 +10,11 @@ public sealed class UpdateLocationValidator : AbstractValidator<UpdateLocationRe
     {
         RuleFor(x => x.Latitude).InclusiveBetween(-90m, 90m);
         RuleFor(x => x.Longitude).InclusiveBetween(-180m, 180m);
+        // (0, 0) es el valor que devuelven algunos GPS sin fix; no debe persistirse ni difundirse.
+        RuleFor(x => x)
+            .Must(x => !(x.Latitude == 0m && x.Longitude == 0m))
+            .WithName("Ubicacion")
+            .WithMessage("La ubicación del chofer no es válida.");
     }
 }
 

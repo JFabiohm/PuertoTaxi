@@ -168,7 +168,8 @@
     flex: 1 1 auto;
   }
 
-  .location-picker__map {
+  .location-picker__map,
+  .map-view__canvas {
     height: 260px;
   }
 

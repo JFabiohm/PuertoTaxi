@@ -1,7 +1,9 @@
+using System.Security.Claims;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.EntityFrameworkCore;
 using PuertoTaxi.Api.Contracts;
+using PuertoTaxi.Api.Domain;
 using PuertoTaxi.Api.Data;
 using PuertoTaxi.Api.Security;
 
@@ -10,7 +12,6 @@ namespace PuertoTaxi.Api.Realtime;
 [Authorize]
 public sealed class TaxiHub(
     AppDbContext db,
-    CurrentUser current,
     IConnectionTracker tracker,
     ILogger<TaxiHub> logger) : Hub
 {
@@ -19,13 +20,23 @@ public sealed class TaxiHub(
 
     public static string TripGroup(Guid tripId) => $"trip:{tripId}";
 
+    private Guid RequireUserId()
+    {
+        var raw = Context.User?.FindFirstValue(AppClaims.UserId);
+        return Guid.TryParse(raw, out var id)
+            ? id
+            : throw new HubException("Token sin identificador de usuario.");
+    }
+
+    private string? Role => Context.User?.FindFirstValue(AppClaims.Role);
+
     public override async Task OnConnectedAsync()
     {
-        var me = current.RequireId();
+        var me = RequireUserId();
 
-        if (current.IsAdmin) await Groups.AddToGroupAsync(Context.ConnectionId, AdminsGroup);
+        if (Role == nameof(UserRole.Admin)) await Groups.AddToGroupAsync(Context.ConnectionId, AdminsGroup);
 
-        if (current.IsDriver)
+        if (Role == nameof(UserRole.Driver))
         {
             // Solo choferes aprobados y activos reciben peticiones de viaje.
             var eligible = await db.Users.AsNoTracking().AnyAsync(u =>
@@ -40,7 +51,7 @@ public sealed class TaxiHub(
         await Groups.AddToGroupAsync(Context.ConnectionId, $"user:{me}");
         tracker.Add(me, Context);
 
-        logger.LogInformation("SignalR conectado: {User} ({Role})", me, current.Role);
+        logger.LogInformation("SignalR conectado: {User} ({Role})", me, Role);
         await base.OnConnectedAsync();
     }
 
@@ -53,11 +64,11 @@ public sealed class TaxiHub(
     /// <summary>Unirse al canal de un viaje. Solo pasajero asignado, chofer asignado o admin.</summary>
     public async Task<bool> JoinTrip(Guid tripId)
     {
-        var me = current.RequireId();
+        var me = RequireUserId();
 
         var allowed = await db.Trips.AnyAsync(t =>
             t.Id == tripId &&
-            (t.PassengerId == me || t.DriverId == me || current.IsAdmin));
+            (t.PassengerId == me || t.DriverId == me || Role == nameof(UserRole.Admin)));
 
         if (!allowed)
         {

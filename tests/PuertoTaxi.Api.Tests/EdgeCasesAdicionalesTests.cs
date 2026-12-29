@@ -116,7 +116,8 @@ public class EdgeCasesAdicionalesTests(ApiFactory factory) : IntegrationTestBase
         Assert.Equal("Cancelled", cancelled.Status);
         Assert.Equal("avería del vehículo", cancelled.CancelReason);
 
-        var fleet = await driver.GetFromJsonAsync<List<DriverDto>>("/api/drivers", JsonOpts);
+        var admin = await AdminClientAsync();
+        var fleet = await admin.GetFromJsonAsync<List<AdminDriverDto>>("/api/admin/drivers", JsonOpts);
         Assert.Equal("Available", fleet!.Single(d => d.Id == driverDto.Id).Status.ToString());
     }
 }

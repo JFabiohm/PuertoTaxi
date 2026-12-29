@@ -98,6 +98,7 @@ BEGIN TRY
             [LastLat] decimal(9,6) NULL,
             [LastLng] decimal(9,6) NULL,
             [LastSeenUtc] datetime2 NULL,
+            [LastLocationUtc] datetime2 NULL,
             [AcceptsSinpe] bit NOT NULL,
             [AcceptsPets] bit NOT NULL,
             [MariaStyle] nvarchar(60) NOT NULL,
@@ -674,6 +675,30 @@ BEGIN TRY
 
         INSERT INTO [__EFMigrationsHistory] ([MigrationId], [ProductVersion])
         VALUES (N'20261229010000_TripPickupLocation', N'10.0.14');
+    END;
+    COMMIT TRANSACTION;
+END TRY
+BEGIN CATCH
+    IF @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+    THROW;
+END CATCH;
+GO
+
+-- Marca exclusiva del último GPS (separada de la actividad general del chofer).
+BEGIN TRY
+    BEGIN TRANSACTION;
+    IF NOT EXISTS (
+        SELECT * FROM [__EFMigrationsHistory]
+        WHERE [MigrationId] = N'20261229030948_DriverLastLocationUtc'
+    )
+    BEGIN
+        IF COL_LENGTH(N'DriverProfiles', N'LastLocationUtc') IS NULL
+        BEGIN
+            ALTER TABLE [DriverProfiles] ADD [LastLocationUtc] datetime2 NULL;
+        END;
+
+        INSERT INTO [__EFMigrationsHistory] ([MigrationId], [ProductVersion])
+        VALUES (N'20261229030948_DriverLastLocationUtc', N'10.0.14');
     END;
     COMMIT TRANSACTION;
 END TRY

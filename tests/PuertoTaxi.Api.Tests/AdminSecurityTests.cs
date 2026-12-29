@@ -189,10 +189,12 @@ public class AdminSecurityTests(ApiFactory factory) : IntegrationTestBase(factor
         Assert.Equal(email, found.Email);
         Assert.False(string.IsNullOrWhiteSpace(found.Phone));
 
-        // Un chofer normal no tiene ese endpoint, pero además /api/drivers no expone email.
+        // Un chofer no puede consultar la flota ni el detalle de un chofer.
         var (otherDriver, _, _) = await NewDriverAsync();
-        var publicFleet = await otherDriver.GetStringAsync("/api/drivers");
-        Assert.DoesNotContain("@test.local", publicFleet, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(HttpStatusCode.Forbidden,
+            (await otherDriver.GetAsync("/api/drivers")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden,
+            (await otherDriver.GetAsync($"/api/drivers/{driver.Id}")).StatusCode);
     }
 
     [Fact]

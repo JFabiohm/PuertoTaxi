@@ -108,8 +108,9 @@
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
-/* El historial ocupa todo el ancho para no quedar en una columna estrecha. */
-.layout--dashboard .trips-card {
+/* El historial y el viaje en curso ocupan todo el ancho para no quedar en una columna estrecha. */
+.layout--dashboard .trips-card,
+.layout--dashboard .active-trip {
   grid-column: 1 / -1;
 }
 

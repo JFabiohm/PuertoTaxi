@@ -4,14 +4,11 @@ import 'leaflet/dist/leaflet.css'
 import {
   DEFAULT_MAP_CENTER,
   DEFAULT_MAP_ZOOM,
+  MAP_ATTRIBUTION,
+  MAP_TILE_URL,
   isValidCoordinatePair,
   normalizeCoordinates,
 } from '../location'
-
-// URL de tiles configurable; por defecto se usan los tiles públicos de
-// OpenStreetMap. La CSP permite imágenes https sin CDN de scripts ni fuentes.
-const TILE_URL = import.meta.env.VITE_MAP_TILE_URL || 'https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png'
-const ATTRIBUTION = '&copy; <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">OpenStreetMap</a>'
 
 // Pin propio con SVG inline para no depender de las imágenes del paquete
 // (la CSP solo permite imágenes propias, data: y https).
@@ -109,7 +106,7 @@ export default function LocationPicker({
     })
     mapRef.current = map
 
-    L.tileLayer(TILE_URL, { attribution: ATTRIBUTION, maxZoom: 19 }).addTo(map)
+    L.tileLayer(MAP_TILE_URL, { attribution: MAP_ATTRIBUTION, maxZoom: 19 }).addTo(map)
 
     map.on('click', (event) => {
       if (disabledRef.current) return

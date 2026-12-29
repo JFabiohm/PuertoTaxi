@@ -44,10 +44,7 @@ public sealed record DriverDto(
     bool AcceptsSinpe,
     bool AcceptsPets,
     string MariaStyle,
-    bool IsApproved,
-    decimal? LastLat,
-    decimal? LastLng,
-    DateTime? LastSeenUtc);
+    bool IsApproved);
 
 public sealed record UpdateLocationRequest(decimal Latitude, decimal Longitude);
 
@@ -73,7 +70,11 @@ public sealed record AdminDriverDto(
     bool IsApproved,
     bool IsActive,
     DateTime CreatedAtUtc,
-    DateTime? LastLoginAtUtc);
+    DateTime? LastLoginAtUtc,
+    // Última ubicación reportada por el chofer (para el mapa de taxis activos).
+    decimal? LastLat = null,
+    decimal? LastLng = null,
+    DateTime? LastSeenUtc = null);
 
 public sealed record AdminPassengerDto(
     string Phone,
@@ -127,7 +128,12 @@ public sealed record TripDto(
     DateTime? CancelledAtUtc,
     string? CancelReason,
     decimal? PickupLatitude,
-    decimal? PickupLongitude);
+    decimal? PickupLongitude,
+    // Última posición del chofer; solo se llena mientras el viaje está Accepted/InProgress.
+    decimal? DriverLatitude = null,
+    decimal? DriverLongitude = null,
+    // Momento UTC de la última ubicación reportada, solo durante el viaje activo.
+    DateTime? DriverLocationUpdatedUtc = null);
 
 public sealed record CancelTripRequest(string? Reason);
 

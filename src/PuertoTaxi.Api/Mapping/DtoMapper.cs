@@ -24,10 +24,7 @@ public static class DtoMapper
         d.AcceptsSinpe,
         d.AcceptsPets,
         d.MariaStyle,
-        d.IsApproved,
-        d.LastLat,
-        d.LastLng,
-        d.LastSeenUtc);
+        d.IsApproved);
 
     public static TripDto ToTripDto(this Trip t) => new(
         t.Id,
@@ -52,7 +49,19 @@ public static class DtoMapper
         t.CancelledAtUtc,
         t.CancelReason,
         t.PickupLatitude,
-        t.PickupLongitude);
+        t.PickupLongitude,
+        IsDriverLocationVisible(t) ? t.Driver?.DriverProfile?.LastLat : null,
+        IsDriverLocationVisible(t) ? t.Driver?.DriverProfile?.LastLng : null,
+        IsDriverLocationVisible(t) ? AsUtc(t.Driver?.DriverProfile?.LastLocationUtc) : null);
+
+    // SQL Server devuelve datetime2 con Kind=Unspecified; sin forzar UTC el JSON no lleva 'Z'
+    // y el navegador lo interpreta como hora local.
+    private static DateTime? AsUtc(DateTime? value) =>
+        value is null ? null : DateTime.SpecifyKind(value.Value, DateTimeKind.Utc);
+
+    // El pasajero solo ve al chofer mientras el viaje está en curso (no antes de aceptar ni después).
+    private static bool IsDriverLocationVisible(Trip t) =>
+        t.Status is TripStatus.Accepted or TripStatus.InProgress;
 
     public static MessageDto ToMessageDto(this TripMessage m, bool includeAudio = true) => new(
         m.Id, m.TripId, m.SenderId, m.SenderRole.ToString(), m.Text,
@@ -97,7 +106,10 @@ public static class DtoMapper
         u.DriverProfile?.IsApproved ?? false,
         u.IsActive,
         u.CreatedAtUtc,
-        u.LastLoginAtUtc);
+        u.LastLoginAtUtc,
+        u.DriverProfile?.LastLat,
+        u.DriverProfile?.LastLng,
+        u.DriverProfile?.LastSeenUtc);
 
     /// <summary>Muestra solo los últimos 4 dígitos: "******1234".</summary>
     public static string MaskPhone(string? phone)

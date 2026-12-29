@@ -15,9 +15,9 @@ namespace PuertoTaxi.Api.Controllers;
 [Produces("application/json")]
 public sealed class DriversController(AppDbContext db, CurrentUser current, IRealtimeNotifier realtime) : ControllerBase
 {
-    /// <summary>Flota visible para choferes y central. No expone email ni teléfono.</summary>
+    /// <summary>Flota visible solo para admin. No expone email ni teléfono.</summary>
     [HttpGet]
-    [Authorize(Policy = Policies.DriverOrAdmin)]
+    [Authorize(Policy = Policies.AdminOnly)]
     public async Task<ActionResult<IReadOnlyList<DriverDto>>> List(CancellationToken ct)
     {
         var drivers = await db.Users
@@ -31,7 +31,7 @@ public sealed class DriversController(AppDbContext db, CurrentUser current, IRea
     }
 
     [HttpGet("{id:guid}")]
-    [Authorize(Policy = Policies.DriverOrAdmin)]
+    [Authorize(Policy = Policies.AdminOnly)]
     public async Task<ActionResult<DriverDto>> Get(Guid id, CancellationToken ct)
     {
         var driver = await db.Users
@@ -54,9 +54,21 @@ public sealed class DriversController(AppDbContext db, CurrentUser current, IRea
 
         profile.LastLat = request.Latitude;
         profile.LastLng = request.Longitude;
-        profile.LastSeenUtc = DateTime.UtcNow;
+        var locationUpdatedUtc = DateTime.UtcNow;
+        profile.LastSeenUtc = locationUpdatedUtc;
+        profile.LastLocationUtc = locationUpdatedUtc;
         await db.SaveChangesAsync(ct);
         await realtime.DriverLocationUpdatedAsync(id, request.Latitude, request.Longitude, ct);
+
+        var activeTripIds = await db.Trips.AsNoTracking()
+            .Where(t => t.DriverId == id && (t.Status == TripStatus.Accepted || t.Status == TripStatus.InProgress))
+            .Select(t => t.Id)
+            .ToListAsync(ct);
+
+        foreach (var tripId in activeTripIds)
+        {
+            await realtime.TripDriverLocationUpdatedAsync(tripId, id, request.Latitude, request.Longitude, locationUpdatedUtc, ct);
+        }
 
         return NoContent();
     }

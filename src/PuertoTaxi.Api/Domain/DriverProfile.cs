@@ -14,6 +14,7 @@ public class DriverProfile
     public decimal? LastLat { get; set; }
     public decimal? LastLng { get; set; }
     public DateTime? LastSeenUtc { get; set; }
+    public DateTime? LastLocationUtc { get; set; }
 
     // Por defecto el chofer acepta SINPE y mascotas; puede desactivarlo desde
     // /api/drivers/me/preferences. El alta de admin también los inicializa en true.

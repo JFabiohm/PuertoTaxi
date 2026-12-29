@@ -130,7 +130,8 @@ public class TripsTests(ApiFactory factory) : IntegrationTestBase(factory)
         Assert.Equal(4500m, finished.Price);
 
         // El chofer vuelve a quedar disponible automáticamente.
-        var fleet = await driver.GetFromJsonAsync<List<DriverDto>>("/api/drivers", JsonOpts);
+        var admin = await AdminClientAsync();
+        var fleet = await admin.GetFromJsonAsync<List<AdminDriverDto>>("/api/admin/drivers", JsonOpts);
         Assert.Equal("Available", fleet!.Single(d => d.Id == driverDto.Id).Status.ToString());
     }
 

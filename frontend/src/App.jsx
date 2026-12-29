@@ -1,11 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
 import { api, clearSession, getStoredUser, hasSession, saveSession } from './api'
+import { normalizeCoordinates } from './location'
 import { createTaxiHubConnection, syncTripGroups } from './realtime'
 import AdminPanel from './components/AdminPanel'
 import Brand from './components/Brand'
 import ConnectionStatus from './components/ConnectionStatus'
 import DriverPanel from './components/DriverPanel'
 import Feedback from './components/Feedback'
+import ActiveTripCard from './components/ActiveTripCard'
 import Modal from './components/Modal'
 import TripChatModal from './components/TripChatModal'
 import TripList from './components/TripList'
@@ -44,10 +46,52 @@ function App() {
   const [chatTrip, setChatTrip] = useState(null)
   const [latestMessage, setLatestMessage] = useState(null)
   const [passengerHubState, setPassengerHubState] = useState('disconnected')
+  // Última posición del taxi por viaje, recibida por SignalR mientras está en curso.
+  const [taxiLocations, setTaxiLocations] = useState({})
+  const taxiLocationsRef = useRef({})
+  const tripsRef = useRef(trips)
+  tripsRef.current = trips
   const skipTripsLoadRef = useRef(false)
   const sessionCheckedRef = useRef(false)
   const passengerConnectionRef = useRef(null)
   const passengerJoinedRef = useRef(new Set())
+
+  function recordTaxiLocation(tripId, latitude, longitude, updatedUtc, compareTripTimestamp = true) {
+    const position = normalizeCoordinates(latitude, longitude)
+    const updatedTimestamp = Date.parse(updatedUtc)
+    if (!position || !Number.isFinite(updatedTimestamp)) return false
+
+    const key = String(tripId)
+    const storedTimestamp = Date.parse(taxiLocationsRef.current[key]?.updatedUtc)
+    const tripTimestamp = compareTripTimestamp
+      ? Date.parse(tripsRef.current.find((item) => String(item.id) === key)?.driverLocationUpdatedUtc)
+      : Number.NaN
+    const newestTimestamp = Math.max(
+      Number.isFinite(storedTimestamp) ? storedTimestamp : Number.NEGATIVE_INFINITY,
+      Number.isFinite(tripTimestamp) ? tripTimestamp : Number.NEGATIVE_INFINITY,
+    )
+    if (updatedTimestamp <= newestTimestamp) return false
+
+    const next = { ...taxiLocationsRef.current, [key]: { ...position, updatedUtc } }
+    taxiLocationsRef.current = next
+    setTaxiLocations(next)
+    return true
+  }
+
+  function replaceTrips(nextTrips) {
+    tripsRef.current = nextTrips
+    for (const item of nextTrips) {
+      if (!['Accepted', 'InProgress'].includes(item.status)) continue
+      recordTaxiLocation(
+        item.id,
+        item.driverLatitude,
+        item.driverLongitude,
+        item.driverLocationUpdatedUtc,
+        false,
+      )
+    }
+    setTrips(nextTrips)
+  }
 
   const passengerActiveTripIds = user?.role === 'Passenger'
     ? trips
@@ -57,6 +101,30 @@ function App() {
   const passengerTripKey = passengerActiveTripIds.join(',')
   const passengerActiveTripIdsRef = useRef(passengerActiveTripIds)
   passengerActiveTripIdsRef.current = passengerActiveTripIds
+
+  // Descarta ubicaciones en cuanto el viaje deja de estar activo.
+  useEffect(() => {
+    const activeIds = new Set(passengerActiveTripIds.map(String))
+    const next = Object.fromEntries(
+      Object.entries(taxiLocationsRef.current).filter(([tripId]) => activeIds.has(tripId)),
+    )
+    if (Object.keys(next).length !== Object.keys(taxiLocationsRef.current).length) {
+      taxiLocationsRef.current = next
+      setTaxiLocations(next)
+    }
+  }, [passengerTripKey])
+
+  // La lista de viajes llega ordenada por fecha; el pasajero tiene como máximo un viaje activo.
+  const activePassengerTrip = user?.role === 'Passenger'
+    ? trips.find((item) => ['Pending', 'Accepted', 'InProgress'].includes(item.status)) || null
+    : null
+  const activeTaxiLocation = activePassengerTrip
+    ? taxiLocations[activePassengerTrip.id] || (
+      activePassengerTrip.driverLatitude != null && activePassengerTrip.driverLongitude != null
+        ? { latitude: activePassengerTrip.driverLatitude, longitude: activePassengerTrip.driverLongitude }
+        : null
+    )
+    : null
 
   // Al montar con un usuario guardado en sessionStorage se valida la sesión
   // real contra la API. Solo un 401/403 cierra la sesión local; un fallo de
@@ -77,7 +145,10 @@ function App() {
         if (reason?.status === 401 || reason?.status === 403) {
           clearSession()
           setUser(null)
+          tripsRef.current = []
           setTrips([])
+          setTaxiLocations({})
+          taxiLocationsRef.current = {}
           setTripsLoaded(false)
           setSection('home')
           setNotice('Tu sesión expiró. Inicia sesión de nuevo.')
@@ -111,7 +182,7 @@ function App() {
 
   async function loadTrips() {
     try {
-      setTrips(await api.trips())
+      replaceTrips(await api.trips())
     } finally {
       setTripsLoaded(true)
     }
@@ -120,7 +191,7 @@ function App() {
   // Actualización silenciosa para eventos SignalR y polling de respaldo.
   async function refreshTripsQuietly() {
     try {
-      setTrips(await api.trips())
+      replaceTrips(await api.trips())
       setTripsLoaded(true)
     } catch (reason) {
       console.warn('No se pudieron actualizar los viajes en segundo plano.', reason)
@@ -149,6 +220,12 @@ function App() {
       setLatestMessage(message)
     }
 
+    function handleTaxiLocation(location) {
+      if (disposed || !location?.tripId) return
+      if (!passengerActiveTripIdsRef.current.some((tripId) => String(tripId) === String(location.tripId))) return
+      recordTaxiLocation(location.tripId, location.latitude, location.longitude, location.updatedUtc)
+    }
+
     function rejoinTrips() {
       if (disposed) return
       passengerJoinedRef.current.clear()
@@ -157,6 +234,7 @@ function App() {
 
     connection.on('TripUpdated', reloadTrips)
     connection.on('Message', handleMessage)
+    connection.on('TripDriverLocationUpdated', handleTaxiLocation)
 
     connection.onreconnecting((error) => {
       console.warn('SignalR reconectando…', error)
@@ -188,6 +266,7 @@ function App() {
       disposed = true
       connection.off('TripUpdated', reloadTrips)
       connection.off('Message', handleMessage)
+      connection.off('TripDriverLocationUpdated', handleTaxiLocation)
       passengerJoinedRef.current.clear()
       passengerConnectionRef.current = null
       connection.stop().catch(() => undefined)
@@ -310,7 +389,10 @@ function App() {
     try { await api.logout() } catch { /* igual cerramos la sesión local */ }
     clearSession()
     setUser(null)
+    tripsRef.current = []
     setTrips([])
+    taxiLocationsRef.current = {}
+    setTaxiLocations({})
     setTripsLoaded(false)
     setTripToCancel(null)
     setChatTrip(null)
@@ -600,16 +682,27 @@ function App() {
 
       {user.role === 'Passenger' && section === 'home' && (
         <div className="layout layout--dashboard">
-          <section className="card">
-            <h2>Solicitar viaje</h2>
-            <TripRequestForm
-              trip={trip}
-              onChange={setTrip}
-              onSubmit={handleCreateTrip}
-              submitLabel="Solicitar taxi"
-              disabled={loading}
+          {activePassengerTrip ? (
+            <ActiveTripCard
+              trip={activePassengerTrip}
+              taxiLocation={activeTaxiLocation}
+              currentUserId={user.id}
+              latestMessage={latestMessage}
+              loading={loading}
+              onCancel={requestCancelTrip}
             />
-          </section>
+          ) : (
+            <section className="card">
+              <h2>Solicitar viaje</h2>
+              <TripRequestForm
+                trip={trip}
+                onChange={setTrip}
+                onSubmit={handleCreateTrip}
+                submitLabel="Solicitar taxi"
+                disabled={loading}
+              />
+            </section>
+          )}
 
           <section className="card passenger-emergency">
             <p className="eyebrow">Atención de la central</p>
@@ -770,7 +863,7 @@ function PanelHeader({ user, onLogout, title, section, onSectionChange }) {
 
 function Navigation({ role, section, onSectionChange }) {
   const items = role === 'Admin'
-    ? [['home', 'Inicio'], ['requests', 'Peticiones'], ['passengers', 'Pasajeros'], ['drivers', 'Choferes'], ['emergencies', 'Emergencias'], ['profile', 'Perfil']]
+    ? [['home', 'Inicio'], ['requests', 'Peticiones'], ['passengers', 'Pasajeros'], ['drivers', 'Choferes'], ['map', 'Mapa'], ['emergencies', 'Emergencias'], ['profile', 'Perfil']]
     : role === 'Driver'
       ? [['home', 'Inicio'], ['requests', 'Peticiones'], ['services', 'Servicios'], ['profile', 'Perfil']]
       : [['home', 'Inicio'], ['trips', 'Viajes'], ['profile', 'Perfil']]

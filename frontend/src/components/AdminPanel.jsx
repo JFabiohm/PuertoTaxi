@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { api, hasSession } from '../api'
 import { createTaxiHubConnection } from '../realtime'
+import { normalizeCoordinates } from '../location'
 import {
   DRIVER_UNIT_TYPE_OPTIONS,
   ZONES,
@@ -15,7 +16,12 @@ import {
 } from '../labels'
 import ConnectionStatus from './ConnectionStatus'
 import DataTable from './DataTable'
+import MapView from './MapView'
 import Modal from './Modal'
+
+// Refresco de la lista de choferes mientras el mapa está abierto: los choferes
+// que se desconectan dejan de aparecer sin recargar la página.
+const MAP_REFRESH_MS = 20000
 
 const emptyDriver = {
   fullName: '',
@@ -97,6 +103,15 @@ export default function AdminPanel({ execute, section, loading }) {
     ].find((result) => result.status === 'rejected')
     if (failed) throw failed.reason
   }
+
+  useEffect(() => {
+    if (section !== 'map') return undefined
+    const interval = window.setInterval(() => {
+      if (document.visibilityState !== 'visible') return
+      api.adminDrivers().then((list) => setDrivers(list || [])).catch(() => undefined)
+    }, MAP_REFRESH_MS)
+    return () => window.clearInterval(interval)
+  }, [section])
 
   useEffect(() => {
     execute(load)
@@ -254,6 +269,12 @@ export default function AdminPanel({ execute, section, loading }) {
   const pendingTrips = trips.filter((trip) => trip.status === 'Pending')
   const activeTrips = trips.filter((trip) => ['Accepted', 'InProgress'].includes(trip.status))
   const activeDrivers = drivers.filter((driver) => driver.isActive && driver.status === 'Available')
+  const taxiMarkers = activeDrivers.flatMap((driver) => {
+    const position = currentPosition(driver, liveLocations[driver.id])
+    return position
+      ? [{ id: driver.id, kind: 'taxi', ...position, title: `${driver.fullName} · ${driver.licensePlate}` }]
+      : []
+  })
 
   const unitTypeValues = DRIVER_UNIT_TYPE_OPTIONS.map((option) => option.value)
   const unitTypeOptions = driverForm.unitType && !unitTypeValues.includes(driverForm.unitType)
@@ -333,11 +354,9 @@ export default function AdminPanel({ execute, section, loading }) {
             empty="No hay choferes disponibles."
             headers={['Nombre', 'Placa', 'Zona', 'Estado', 'Ubicación']}
             rows={activeDrivers.map((driver) => {
-              const location = liveLocations[driver.id]
-              const latitude = location?.latitude
-              const longitude = location?.longitude
-              const locationText = latitude != null && longitude != null
-                ? `${Number(latitude).toFixed(5)}, ${Number(longitude).toFixed(5)}`
+              const position = currentPosition(driver, liveLocations[driver.id])
+              const locationText = position
+                ? `${position.latitude.toFixed(5)}, ${position.longitude.toFixed(5)}`
                 : 'Sin ubicación'
               return [
                 driver.fullName,
@@ -348,6 +367,27 @@ export default function AdminPanel({ execute, section, loading }) {
               ]
             })}
           />
+        </section>
+      )}
+
+      {section === 'map' && (
+        <section className="card admin-section">
+          <div className="section-heading">
+            <div>
+              <p className="eyebrow">Central en vivo</p>
+              <h2>Mapa de taxis activos</h2>
+              <p className="muted">Solo se muestran choferes disponibles con ubicación reportada.</p>
+            </div>
+            <button type="button" className="outline" onClick={() => execute(load)} disabled={loading}>Actualizar</button>
+          </div>
+          <MapView label="Mapa de taxis activos" markers={taxiMarkers} />
+          <p className="muted map-count" role="status">
+            {taxiMarkers.length === 1 ? '1 taxi activo en el mapa' : `${taxiMarkers.length} taxis activos en el mapa`}
+            {activeDrivers.length > taxiMarkers.length
+              ? `, ${activeDrivers.length - taxiMarkers.length} sin ubicación reportada`
+              : ''}
+            . Se actualiza cada 20 segundos.
+          </p>
         </section>
       )}
 
@@ -599,6 +639,13 @@ export default function AdminPanel({ execute, section, loading }) {
       )}
     </>
   )
+}
+
+// Posición más reciente de un chofer: la de SignalR si llegó en esta sesión,
+// si no la última guardada en la API. Nunca devuelve (0, 0) ni valores inválidos.
+function currentPosition(driver, live) {
+  return normalizeCoordinates(live?.latitude, live?.longitude)
+    || normalizeCoordinates(driver.lastLat, driver.lastLng)
 }
 
 function formatDate(value) {

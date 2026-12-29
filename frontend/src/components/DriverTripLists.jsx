@@ -62,7 +62,7 @@ export function ServicesList({
   onPriceChange,
   onStart,
   onComplete,
-  onChat,
+  onOpen,
 }) {
   return (
     <section className="card">
@@ -98,14 +98,14 @@ export function ServicesList({
                 )}
               </div>
               <div className="trip-actions">
-                {onChat && (trip.status === 'Accepted' || trip.status === 'InProgress') && (
+                {onOpen && (trip.status === 'Accepted' || trip.status === 'InProgress') && (
                   <button
                     type="button"
                     className="secondary"
                     disabled={loading}
-                    onClick={() => onChat(trip)}
+                    onClick={() => onOpen(trip)}
                   >
-                    Abrir chat
+                    Ver servicio y chat
                   </button>
                 )}
                 {trip.status === 'Accepted' && (

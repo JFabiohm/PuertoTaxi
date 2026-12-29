@@ -8,6 +8,7 @@ public interface IRealtimeNotifier
     Task TripCreatedAsync(Guid tripId, string zone, CancellationToken ct);
     Task TripUpdatedAsync(Guid tripId, CancellationToken ct);
     Task DriverLocationUpdatedAsync(Guid driverId, decimal latitude, decimal longitude, CancellationToken ct);
+    Task TripDriverLocationUpdatedAsync(Guid tripId, Guid driverId, decimal latitude, decimal longitude, DateTime updatedUtc, CancellationToken ct);
     Task MessageAsync(Guid tripId, MessageDto message, CancellationToken ct);
     Task EmergencyCreatedAsync(EmergencyDto emergency, CancellationToken ct);
     Task EmergencyResolvedAsync(Guid alertId, CancellationToken ct);
@@ -23,8 +24,13 @@ public sealed class SignalRNotifier(IHubContext<TaxiHub> hub, IConnectionTracker
         hub.Clients.Group(TaxiHub.TripGroup(tripId)).SendAsync("TripUpdated", new { tripId }, ct);
 
     public Task DriverLocationUpdatedAsync(Guid driverId, decimal latitude, decimal longitude, CancellationToken ct) =>
-        hub.Clients.Groups(TaxiHub.AdminsGroup, TaxiHub.DriversGroup)
+        hub.Clients.Group(TaxiHub.AdminsGroup)
             .SendAsync("DriverLocationUpdated", new { driverId, latitude, longitude }, ct);
+
+    // La ubicación individual se comparte solo con el pasajero/chofer/admin del viaje.
+    public Task TripDriverLocationUpdatedAsync(Guid tripId, Guid driverId, decimal latitude, decimal longitude, DateTime updatedUtc, CancellationToken ct) =>
+        hub.Clients.Group(TaxiHub.TripGroup(tripId))
+            .SendAsync("TripDriverLocationUpdated", new { tripId, driverId, latitude, longitude, updatedUtc }, ct);
 
     public Task MessageAsync(Guid tripId, MessageDto message, CancellationToken ct) =>
         hub.Clients.Group(TaxiHub.TripGroup(tripId)).SendAsync("Message", message, ct);

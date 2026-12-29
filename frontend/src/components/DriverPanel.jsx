@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
 import { api, hasSession } from '../api'
+import { LOCATION_STALE_MS, normalizeCoordinates } from '../location'
 import { driverStatusClass, driverStatusLabel } from '../labels'
 import { createTaxiHubConnection, syncTripGroups } from '../realtime'
 import ConnectionStatus from './ConnectionStatus'
+import DriverServiceModal from './DriverServiceModal'
 import Modal from './Modal'
-import TripChatModal from './TripChatModal'
 import { AvailableRequests, ServicesList } from './DriverTripLists'
 
 export default function DriverPanel({ user, execute, section, loading }) {
@@ -17,15 +18,23 @@ export default function DriverPanel({ user, execute, section, loading }) {
   const [confirmEmergency, setConfirmEmergency] = useState(false)
   const [hubState, setHubState] = useState('disconnected')
   const [latestMessage, setLatestMessage] = useState(null)
-  const [chatTrip, setChatTrip] = useState(null)
+  const [serviceTripId, setServiceTripId] = useState(null)
+  const [driverLocation, setDriverLocation] = useState(null)
 
   const connectionRef = useRef(null)
   const joinedTripsRef = useRef(new Set())
   const activeTripIdsRef = useRef([])
+  const driverLocationRef = useRef(null)
+  const serviceTripIdRef = useRef(serviceTripId)
+  serviceTripIdRef.current = serviceTripId
 
   const activeTrips = mine.filter((trip) => ['Accepted', 'InProgress'].includes(trip.status))
+  const hasActiveTrip = activeTrips.length > 0
   const activeTripIds = activeTrips.map((trip) => trip.id)
   const activeTripKey = activeTripIds.join(',')
+  // Se busca por id para que el modal muestre datos frescos; si el servicio
+  // termina o se cancela, deja de existir y el modal se cierra solo.
+  const serviceTrip = activeTrips.find((trip) => trip.id === serviceTripId) || null
 
   async function load() {
     try {
@@ -133,7 +142,7 @@ export default function DriverPanel({ user, execute, section, loading }) {
   }, [activeTripKey, hubState])
 
   useEffect(() => {
-    if (status !== 'Available' || !navigator.geolocation) return undefined
+    if ((status !== 'Available' && !hasActiveTrip) || !navigator.geolocation) return undefined
 
     // Throttle: watchPosition puede disparar varias veces por segundo; enviamos
     // como máximo una actualización cada 12 s (la primera apenas llega el GPS)
@@ -154,10 +163,13 @@ export default function DriverPanel({ user, execute, section, loading }) {
 
     const watchId = navigator.geolocation.watchPosition(
       (position) => {
-        pendingCoords = {
-          latitude: position.coords.latitude,
-          longitude: position.coords.longitude,
-        }
+        const coords = normalizeCoordinates(position.coords.latitude, position.coords.longitude)
+        if (!coords) return
+
+        const latestLocation = { ...coords, sampledAtMs: Date.now() }
+        driverLocationRef.current = latestLocation
+        if (serviceTripIdRef.current) setDriverLocation(latestLocation)
+        pendingCoords = coords
 
         const elapsed = Date.now() - lastSentAt
         if (lastSentAt === 0 || elapsed >= MIN_SEND_INTERVAL_MS) {
@@ -178,7 +190,15 @@ export default function DriverPanel({ user, execute, section, loading }) {
       navigator.geolocation.clearWatch(watchId)
       if (pendingTimer) clearTimeout(pendingTimer)
     }
-  }, [status])
+  }, [status, hasActiveTrip])
+
+  function openService(trip) {
+    const latestLocation = driverLocationRef.current
+    const isFresh = latestLocation
+      && Date.now() - latestLocation.sampledAtMs <= LOCATION_STALE_MS
+    setDriverLocation(isFresh ? latestLocation : null)
+    setServiceTripId(trip.id)
+  }
 
   async function updateStatus(nextStatus) {
     await execute(async () => {
@@ -197,7 +217,12 @@ export default function DriverPanel({ user, execute, section, loading }) {
     navigator.geolocation.getCurrentPosition(
       (position) => {
         execute(async () => {
-          await api.updateDriverLocation(position.coords.latitude, position.coords.longitude)
+          const coords = normalizeCoordinates(position.coords.latitude, position.coords.longitude)
+          if (!coords) throw new Error('No se pudo obtener una ubicación GPS válida.')
+          await api.updateDriverLocation(coords.latitude, coords.longitude)
+          const latestLocation = { ...coords, sampledAtMs: Date.now() }
+          driverLocationRef.current = latestLocation
+          setDriverLocation(latestLocation)
           setPopup({ title: 'Ubicación actualizada', message: 'Tu ubicación fue enviada correctamente a la central.' })
         })
       },
@@ -344,7 +369,7 @@ export default function DriverPanel({ user, execute, section, loading }) {
             onPriceChange={(id, value) => setPrice((current) => ({ ...current, [id]: value }))}
             onStart={(trip) => runAction(() => api.startTrip(trip.id))}
             onComplete={completeTrip}
-            onChat={(trip) => setChatTrip(trip)}
+            onOpen={openService}
           />
         </div>
       )}
@@ -366,16 +391,17 @@ export default function DriverPanel({ user, execute, section, loading }) {
           onPriceChange={(id, value) => setPrice((current) => ({ ...current, [id]: value }))}
           onStart={(trip) => runAction(() => api.startTrip(trip.id))}
           onComplete={completeTrip}
-          onChat={(trip) => setChatTrip(trip)}
+          onOpen={openService}
         />
       )}
 
-      {chatTrip && (
-        <TripChatModal
-          trip={chatTrip}
+      {serviceTrip && (
+        <DriverServiceModal
+          trip={serviceTrip}
+          driverLocation={driverLocation}
           currentUserId={user.id}
           latestMessage={latestMessage}
-          onClose={() => setChatTrip(null)}
+          onClose={() => setServiceTripId(null)}
         />
       )}
 
