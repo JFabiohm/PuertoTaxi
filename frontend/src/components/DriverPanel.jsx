@@ -6,7 +6,7 @@ import { createTaxiHubConnection, syncTripGroups } from '../realtime'
 import ConnectionStatus from './ConnectionStatus'
 import DriverServiceModal from './DriverServiceModal'
 import Modal from './Modal'
-import { AvailableRequests, ServicesList } from './DriverTripLists'
+import { AvailableRequests, CompletedTripsHistory, ServicesList } from './DriverTripLists'
 
 export default function DriverPanel({ user, execute, section, loading }) {
   const [available, setAvailable] = useState([])
@@ -20,6 +20,14 @@ export default function DriverPanel({ user, execute, section, loading }) {
   const [latestMessage, setLatestMessage] = useState(null)
   const [serviceTripId, setServiceTripId] = useState(null)
   const [driverLocation, setDriverLocation] = useState(null)
+  const [earnings, setEarnings] = useState({
+    completedTrips: 0,
+    totalEarned: 0,
+    completedThisMonth: 0,
+    earnedThisMonth: 0,
+    completedToday: 0,
+    earnedToday: 0,
+  })
 
   const connectionRef = useRef(null)
   const joinedTripsRef = useRef(new Set())
@@ -29,6 +37,9 @@ export default function DriverPanel({ user, execute, section, loading }) {
   serviceTripIdRef.current = serviceTripId
 
   const activeTrips = mine.filter((trip) => ['Accepted', 'InProgress'].includes(trip.status))
+  const completedTrips = mine
+    .filter((trip) => trip.status === 'Completed')
+    .sort((a, b) => new Date(b.completedAtUtc || b.createdAtUtc) - new Date(a.completedAtUtc || a.createdAtUtc))
   const hasActiveTrip = activeTrips.length > 0
   const activeTripIds = activeTrips.map((trip) => trip.id)
   const activeTripKey = activeTripIds.join(',')
@@ -38,13 +49,40 @@ export default function DriverPanel({ user, execute, section, loading }) {
 
   async function load() {
     try {
-      const [availableTrips, myTrips, freshUser] = await Promise.all([
+      const [availableTrips, myTrips, freshUser, earningsSummary] = await Promise.all([
         api.availableTrips(),
-        api.trips(),
+        api.trips(100),
         api.me(),
+        // Compatibilidad durante el despliegue: si la API todavía no expone el
+        // resumen, el panel sigue funcionando y calcula con los viajes cargados.
+        api.earnings().catch(() => null),
       ])
       setAvailable(availableTrips || [])
-      setMine(myTrips || [])
+      const trips = myTrips || []
+      setMine(trips)
+      if (earningsSummary) {
+        setEarnings(earningsSummary)
+      } else {
+        const completed = trips.filter((trip) => trip.status === 'Completed')
+        const localDateKey = (trip) => {
+          const value = trip.completedAtUtc || trip.createdAtUtc
+          if (!value) return ''
+          return new Date(value).toLocaleDateString('en-CA', { timeZone: 'America/Costa_Rica' })
+        }
+        const todayKey = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Costa_Rica' })
+        const monthKey = todayKey.slice(0, 7)
+        const completedToday = completed.filter((trip) => localDateKey(trip) === todayKey)
+        const completedThisMonth = completed.filter((trip) => localDateKey(trip).startsWith(monthKey))
+        const sumPrice = (items) => items.reduce((sum, trip) => sum + (Number(trip.price) || 0), 0)
+        setEarnings({
+          completedTrips: completed.length,
+          totalEarned: sumPrice(completed),
+          completedThisMonth: completedThisMonth.length,
+          earnedThisMonth: sumPrice(completedThisMonth),
+          completedToday: completedToday.length,
+          earnedToday: sumPrice(completedToday),
+        })
+      }
       // El backend cambia el estado del chofer al aceptar/iniciar/completar/cancelar
       // viajes; se sincroniza con el perfil real y no solo con el botón de estado.
       if (freshUser?.driver?.status) setStatus(freshUser.driver.status)
@@ -392,6 +430,15 @@ export default function DriverPanel({ user, execute, section, loading }) {
           onStart={(trip) => runAction(() => api.startTrip(trip.id))}
           onComplete={completeTrip}
           onOpen={openService}
+        />
+      )}
+
+      {section === 'history' && (
+        <CompletedTripsHistory
+          {...listProps}
+          trips={completedTrips}
+          earnings={earnings}
+          onRefresh={() => execute(load)}
         />
       )}
 

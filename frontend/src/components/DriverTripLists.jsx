@@ -1,6 +1,33 @@
 import { paymentLabel, tripStatusClass, tripStatusLabel, unitTypeLabel } from '../labels'
 import { openStreetMapUrl } from '../location'
 
+const colonesFormatter = new Intl.NumberFormat('es-CR', {
+  style: 'currency',
+  currency: 'CRC',
+  minimumFractionDigits: 0,
+  maximumFractionDigits: 2,
+})
+
+// Formato de monto en colones costarricenses; los viajes viejos sin precio se
+// muestran explícitamente para no hacerlos pasar por ₡0.
+export function formatColones(value) {
+  if (value === null || value === undefined || value === '') return 'Sin precio'
+  const amount = Number(value)
+  if (!Number.isFinite(amount)) return 'Sin precio'
+  return colonesFormatter.format(amount)
+}
+
+function formatCompletedAt(value) {
+  if (!value) return '—'
+  const date = new Date(value)
+  if (Number.isNaN(date.getTime())) return '—'
+  return date.toLocaleString('es-CR', {
+    dateStyle: 'short',
+    timeStyle: 'short',
+    timeZone: 'America/Costa_Rica',
+  })
+}
+
 export function AvailableRequests({ available, loaded, loading, onRefresh, onAccept }) {
   return (
     <section className="card">
@@ -49,6 +76,88 @@ export function AvailableRequests({ available, loaded, loading, onRefresh, onAcc
             )
           })}
         </div>
+      )}
+    </section>
+  )
+}
+
+// Historial de viajes completados del chofer con el monto de cada servicio.
+// El resumen (total y hoy) viene de la API, que suma todos los viajes del chofer
+// aunque la lista solo muestre los más recientes.
+export function CompletedTripsHistory({ trips, earnings, loaded, loading, onRefresh }) {
+  const summary = earnings || {
+    completedTrips: 0,
+    totalEarned: 0,
+    completedThisMonth: 0,
+    earnedThisMonth: 0,
+    completedToday: 0,
+    earnedToday: 0,
+  }
+
+  return (
+    <section className="card">
+      <div className="section-heading">
+        <div>
+          <p className="eyebrow">Ganancias</p>
+          <h2>Viajes realizados</h2>
+          <p className="muted">Solo se suman los viajes completados con su precio.</p>
+        </div>
+        <button type="button" className="outline" onClick={onRefresh} disabled={loading}>
+          Actualizar
+        </button>
+      </div>
+
+      <div className="stats-grid driver-earnings">
+        <article className="stat">
+          <span>Generado este mes</span>
+          <strong>{formatColones(summary.earnedThisMonth)}</strong>
+        </article>
+        <article className="stat">
+          <span>Viajes este mes</span>
+          <strong>{summary.completedThisMonth}</strong>
+        </article>
+        <article className="stat">
+          <span>Generado hoy</span>
+          <strong>{formatColones(summary.earnedToday)}</strong>
+        </article>
+        <article className="stat">
+          <span>Viajes hoy</span>
+          <strong>{summary.completedToday}</strong>
+        </article>
+      </div>
+      <p className="muted history-note">
+        El contador de este mes se reinicia automáticamente el día 1 de cada mes.
+      </p>
+
+      {!loaded ? (
+        <p className="empty" role="status">Cargando viajes realizados…</p>
+      ) : trips.length === 0 ? (
+        <p className="empty">Aún no tienes viajes completados.</p>
+      ) : (
+        <>
+          <p className="muted history-note">Últimos viajes completados (hasta 100).</p>
+          <div className="trip-list">
+            {trips.map((trip) => (
+              <article className="trip" key={trip.id}>
+                <div>
+                  <strong>{trip.zone}</strong>
+                  <p>{trip.exactAddress}</p>
+                  <small>
+                    Completado: {formatCompletedAt(trip.completedAtUtc || trip.createdAtUtc)}
+                    {' · Pago: '}{paymentLabel(trip.paymentMethod)}
+                    {trip.hasPet ? ' · Con mascota' : ''}
+                  </small>
+                </div>
+                <div className="trip-controls">
+                  <strong className="trip-price">{formatColones(trip.price)}</strong>
+                  <span className={`status ${tripStatusClass(trip.status)}`}>
+                    {tripStatusLabel(trip.status)}
+                  </span>
+                </div>
+              </article>
+            ))}
+          </div>
+        </>
       )}
     </section>
   )

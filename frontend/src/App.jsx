@@ -865,7 +865,7 @@ function Navigation({ role, section, onSectionChange }) {
   const items = role === 'Admin'
     ? [['home', 'Inicio'], ['requests', 'Peticiones'], ['passengers', 'Pasajeros'], ['drivers', 'Choferes'], ['map', 'Mapa'], ['emergencies', 'Emergencias'], ['profile', 'Perfil']]
     : role === 'Driver'
-      ? [['home', 'Inicio'], ['requests', 'Peticiones'], ['services', 'Servicios'], ['profile', 'Perfil']]
+      ? [['home', 'Inicio'], ['requests', 'Peticiones'], ['services', 'Servicios'], ['history', 'Ganancias'], ['profile', 'Perfil']]
       : [['home', 'Inicio'], ['trips', 'Viajes'], ['profile', 'Perfil']]
 
   return (

@@ -106,6 +106,44 @@ public sealed class TripsController(
         return Ok(trips.Select(t => t.ToTripDto()).ToList());
     }
 
+    // ---------------------------------------------------------------- resumen de ganancias
+    [HttpGet("me/summary")]
+    [Authorize(Policy = Policies.DriverOnly)]
+    public async Task<ActionResult<DriverEarningsDto>> MySummary(CancellationToken ct)
+    {
+        var me = current.RequireId();
+        // Costa Rica no tiene horario de verano (UTC-6 todo el año): el día local
+        // empieza a las 06:00 UTC y el mes local el día 1 a las 06:00 UTC. Un viaje
+        // sin precio cuenta como 0, no como error.
+        var localNow = DateTime.UtcNow.AddHours(-6);
+        var todayStartUtc = localNow.Date.AddHours(6);
+        var monthStartUtc = new DateTime(localNow.Year, localNow.Month, 1).AddHours(6);
+
+        var completed = db.Trips.AsNoTracking()
+            .Where(t => t.DriverId == me && t.Status == TripStatus.Completed);
+
+        var completedTrips = await completed.CountAsync(ct);
+        var totalEarned = await completed.SumAsync(t => t.Price ?? 0m, ct);
+
+        var completedThisMonthQuery = completed
+            .Where(t => t.CompletedAtUtc != null && t.CompletedAtUtc >= monthStartUtc);
+        var completedThisMonth = await completedThisMonthQuery.CountAsync(ct);
+        var earnedThisMonth = await completedThisMonthQuery.SumAsync(t => t.Price ?? 0m, ct);
+
+        var completedTodayQuery = completed
+            .Where(t => t.CompletedAtUtc != null && t.CompletedAtUtc >= todayStartUtc);
+        var completedToday = await completedTodayQuery.CountAsync(ct);
+        var earnedToday = await completedTodayQuery.SumAsync(t => t.Price ?? 0m, ct);
+
+        return Ok(new DriverEarningsDto(
+            completedTrips,
+            totalEarned,
+            completedThisMonth,
+            earnedThisMonth,
+            completedToday,
+            earnedToday));
+    }
+
     // ---------------------------------------------------------------- bolsa de pendientes
     [HttpGet("available")]
     [Authorize(Policy = Policies.DriverOnly)]

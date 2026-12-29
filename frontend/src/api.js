@@ -148,7 +148,8 @@ export const api = {
     body: json({ phone, code }),
   }),
   me: () => request('/api/me'),
-  trips: () => request('/api/trips/me?take=50'),
+  trips: (take = 50) => request(`/api/trips/me?take=${take}`),
+  earnings: () => request('/api/trips/me/summary'),
   availableTrips: () => request('/api/trips/available'),
   createTrip: (trip) => request('/api/trips', {
     method: 'POST',

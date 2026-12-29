@@ -139,6 +139,19 @@ public sealed record CancelTripRequest(string? Reason);
 
 public sealed record CompleteTripRequest(decimal? Price);
 
+/// <summary>
+/// Resumen de ganancias del chofer autenticado. Solo suma viajes en estado
+/// <c>Completed</c>; "hoy" y "este mes" se calculan con la hora local de Costa
+/// Rica (UTC-6) y se reinician al cambiar el día o el mes calendario.
+/// </summary>
+public sealed record DriverEarningsDto(
+    int CompletedTrips,
+    decimal TotalEarned,
+    int CompletedThisMonth,
+    decimal EarnedThisMonth,
+    int CompletedToday,
+    decimal EarnedToday);
+
 // ============================ CHAT ============================
 
 public sealed record SendMessageRequest(string? Text, string? AudioData);

@@ -518,6 +518,22 @@ textarea {
   line-height: 1.1;
 }
 
+.driver-earnings {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  margin-top: var(--space-4);
+}
+
+.history-note {
+  margin: var(--space-4) 0 0;
+  font-size: var(--text-sm);
+}
+
+.trip-price {
+  color: var(--color-brand);
+  font-size: var(--text-lg);
+  white-space: nowrap;
+}
+
 /* Tablas */
 .table-wrap {
   margin-top: var(--space-4);
