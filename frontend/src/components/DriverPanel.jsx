@@ -47,12 +47,14 @@ export default function DriverPanel({ user, execute, section, loading }) {
   // termina o se cancela, deja de existir y el modal se cierra solo.
   const serviceTrip = activeTrips.find((trip) => trip.id === serviceTripId) || null
 
-  async function load() {
+  async function load({ syncProfile = true } = {}) {
     try {
       const [availableTrips, myTrips, freshUser, earningsSummary] = await Promise.all([
         api.availableTrips(),
         api.trips(100),
-        api.me(),
+        // Los eventos SignalR solo recargan viajes; /api/me se reserva para la
+        // carga inicial, acciones propias y refrescos manuales.
+        syncProfile ? api.me() : Promise.resolve(null),
         // Compatibilidad durante el despliegue: si la API todavía no expone el
         // resumen, el panel sigue funcionando y calcula con los viajes cargados.
         api.earnings().catch(() => null),
@@ -84,7 +86,7 @@ export default function DriverPanel({ user, execute, section, loading }) {
         })
       }
       // El backend cambia el estado del chofer al aceptar/iniciar/completar/cancelar
-      // viajes; se sincroniza con el perfil real y no solo con el botón de estado.
+      // viajes; se sincroniza con el perfil real cuando corresponde consultarlo.
       if (freshUser?.driver?.status) setStatus(freshUser.driver.status)
     } finally {
       setLoaded(true)
@@ -107,7 +109,7 @@ export default function DriverPanel({ user, execute, section, loading }) {
 
     function reload() {
       if (disposed) return
-      execute(load)
+      execute(() => load({ syncProfile: false }))
     }
 
     function handleEmergency(emergency) {

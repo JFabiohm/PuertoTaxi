@@ -7,12 +7,13 @@ base de datos MS SQL hospedada allí.
 
 **Nada se sube a producción sin pasar antes `./check.sh`.** Ese script:
 
-1. compila la solución;
-2. corre los tests de integración (usa `TEST_DB_TEMPLATE` de `.env` para
-   apuntar al SQL local de pruebas en Linux, donde no existe LocalDB);
-3. genera `frontend/dist`;
-4. valida placeholders de `.env`, `OTP_TEST_MODE=false` y paquetes NuGet vulnerables;
-5. comprueba que la API y el frontend local respondan.
+1. ejecuta la compuerta compartida `scripts/test-gate.sh`: build del backend,
+   tests de integración contra el SQL local de pruebas (`puertotaxi-sql`, nunca
+   Somee), build de `frontend/dist` y tests de frontend si existen;
+2. corre sus 2 secciones propias de validación de producción:
+   - **1/2** valida `.env` (placeholders, `OTP_TEST_MODE=false`, conexión,
+     contraseña de admin, proxies) y revisa paquetes NuGet vulnerables;
+   - **2/2** comprueba que la API y el frontend local respondan (no bloqueante).
 
 `all.sh` ya llama a `check.sh` automáticamente antes de publicar. Si algo falla,
 se detiene y no se sube nada.

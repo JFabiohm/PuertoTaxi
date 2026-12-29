@@ -3,7 +3,9 @@ using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.AspNetCore.Http.Connections;
 using Microsoft.AspNetCore.SignalR.Client;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using PuertoTaxi.Api.Realtime;
 
 namespace PuertoTaxi.Api.Tests;
 
@@ -47,6 +49,78 @@ public sealed class RealtimeHubTests(ApiFactory factory) : IntegrationTestBase(f
         }
 
         Assert.False(joined);
+    }
+
+    [Fact]
+    public async Task JoinTrip_permite_al_pasajero_dueno_al_chofer_asignado_y_al_admin()
+    {
+        var (passenger, passengerAuth) = await NewPassengerAsync();
+        var trip = await NewTripAsync(passenger);
+        var (driver, _, _) = await NewDriverAsync();
+        (await driver.PostAsync($"/api/trips/{trip.Id}/accept", null)).EnsureSuccessStatusCode();
+        var admin = await AdminClientAsync();
+
+        await using var passengerHub = CreateHubConnection(passengerAuth.AccessToken);
+        await using var driverHub = CreateHubConnection(
+            driver.DefaultRequestHeaders.Authorization!.Parameter!);
+        await using var adminHub = CreateHubConnection(
+            admin.DefaultRequestHeaders.Authorization!.Parameter!);
+
+        await passengerHub.StartAsync();
+        await driverHub.StartAsync();
+        await adminHub.StartAsync();
+
+        Assert.True(await passengerHub.InvokeAsync<bool>("JoinTrip", trip.Id));
+        Assert.True(await driverHub.InvokeAsync<bool>("JoinTrip", trip.Id));
+        Assert.True(await adminHub.InvokeAsync<bool>("JoinTrip", trip.Id));
+    }
+
+    [Fact]
+    public async Task Chofer_aprobado_recibe_TripCreated_y_al_desactivarlo_se_desconecta()
+    {
+        var (driverClient, driver, _) = await NewDriverAsync();
+        var driverToken = driverClient.DefaultRequestHeaders.Authorization!.Parameter!;
+        await using var driverHub = CreateHubConnection(driverToken);
+        var tripCreated = new TaskCompletionSource<JsonElement>(
+            TaskCreationOptions.RunContinuationsAsynchronously);
+        driverHub.On<JsonElement>("TripCreated", payload => tripCreated.TrySetResult(payload));
+        var closed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        driverHub.Closed += _ =>
+        {
+            closed.TrySetResult();
+            return Task.CompletedTask;
+        };
+
+        await driverHub.StartAsync();
+        var tracker = Factory.Services.GetRequiredService<IConnectionTracker>();
+        await WaitUntilAsync(
+            () => tracker.ForUser(driver.Id).Any(c => c.ConnectionId == driverHub.ConnectionId),
+            TimeSpan.FromSeconds(5));
+        Assert.Contains(tracker.ForUser(driver.Id), c => c.ConnectionId == driverHub.ConnectionId);
+
+        var (passenger, _) = await NewPassengerAsync();
+        var trip = await NewTripAsync(passenger);
+        var created = await tripCreated.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal(trip.Id, created.GetProperty("tripId").GetGuid());
+
+        var admin = await AdminClientAsync();
+        var deactivate = await admin.DeleteAsync($"/api/admin/drivers/{driver.Id}");
+        Assert.Equal(HttpStatusCode.NoContent, deactivate.StatusCode);
+
+        await closed.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        await WaitUntilAsync(() => tracker.ForUser(driver.Id).Count == 0, TimeSpan.FromSeconds(5));
+        Assert.Empty(tracker.ForUser(driver.Id));
+    }
+
+    private static async Task WaitUntilAsync(Func<bool> condition, TimeSpan timeout)
+    {
+        var deadline = DateTime.UtcNow + timeout;
+        while (!condition())
+        {
+            if (DateTime.UtcNow >= deadline)
+                throw new TimeoutException("La condición esperada no se cumplió a tiempo.");
+            await Task.Delay(50);
+        }
     }
 
     [Fact]

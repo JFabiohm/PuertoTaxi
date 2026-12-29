@@ -31,8 +31,14 @@ if [[ -z "${ConnectionStrings__Default:-}" ]]; then
     puertotaxi-sql start >/dev/null
     DEV_STARTED_SQL=1
   fi
-  SA_PASSWORD="${PUERTOTAXI_SQL_SA_PASSWORD:-PruebaLocalSql!2026}"
-  export ConnectionStrings__Default="Server=127.0.0.1,1433;Database=PuertoTaxiDev;User Id=sa;Password=${SA_PASSWORD};TrustServerCertificate=True;Encrypt=False"
+  # Reutiliza la configuración del helper (puerto, contraseña y TLS) en vez de
+  # duplicarla aquí; solo cambia la base de pruebas por la de desarrollo.
+  eval "$(puertotaxi-sql env)"
+  if [[ -z "${PUERTOTAXI_TEST_DB_TEMPLATE:-}" ]]; then
+    echo "ERROR: puertotaxi-sql env no definió PUERTOTAXI_TEST_DB_TEMPLATE." >&2
+    exit 1
+  fi
+  export ConnectionStrings__Default="${PUERTOTAXI_TEST_DB_TEMPLATE//\{db\}/PuertoTaxiDev}"
 fi
 
 # El SDK local queda en ~/.dotnet si el sistema solo trae runtime.

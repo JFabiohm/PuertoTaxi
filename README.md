@@ -74,7 +74,8 @@ npm run dev
 | Tests de integración (Windows LocalDB) | `dotnet test PuertoTaxi.slnx` | Suite de integración en verde; bases temporales borradas |
 | Tests de integración (Linux / SQL externo efímero) | `export PUERTOTAXI_TEST_DB_TEMPLATE="Server=127.0.0.1,1433;Database={db};User Id=sa;Password=TU_PASSWORD;TrustServerCertificate=True"` y `dotnet test PuertoTaxi.slnx` | Suite en verde contra SQL local (nunca apuntar a Somee) |
 | Build frontend producción | `cd frontend && npm ci && npm run build` | Genera `frontend/dist` sin errores |
-| Verificación pre-publicación (Linux) | `cd deploy/somee && ./check.sh` (requiere `.env` con `TEST_DB_TEMPLATE` local) | 5/5 pasos OK |
+| Compuerta completa (backend + frontend) | `scripts/test-gate.sh` | Build backend, suite contra SQL local y build frontend en verde |
+| Verificación pre-publicación (Linux) | `cd deploy/somee && ./check.sh` (requiere `.env` con `TEST_DB_TEMPLATE` local) | Compuerta + 2 secciones de validación de producción OK |
 
 > **Nunca** ejecutes tests contra la base de datos de Somee: `ApiFactory` crea y **borra** bases `PuertoTaxiTests_*`.
 
