@@ -6,7 +6,7 @@ function formatTimestamp(value) {
   if (!value) return '—'
   const date = new Date(value)
   if (Number.isNaN(date.getTime())) return '—'
-  return date.toLocaleString('es-CR', { dateStyle: 'short', timeStyle: 'short' })
+  return date.toLocaleString('es-CR', { dateStyle: 'short', timeStyle: 'short', timeZone: 'America/Costa_Rica' })
 }
 
 // Chat de texto de un viaje activo, embebible en cualquier vista. No incluye

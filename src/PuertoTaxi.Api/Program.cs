@@ -311,6 +311,7 @@ builder.Services.AddCors(o =>
 builder.Services.AddControllers().AddJsonOptions(o =>
 {
     o.JsonSerializerOptions.Converters.Add(new System.Text.Json.Serialization.JsonStringEnumConverter());
+    o.JsonSerializerOptions.Converters.Add(new PuertoTaxi.Api.Mapping.UtcDateTimeJsonConverter());
     o.JsonSerializerOptions.PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase;
 });
 

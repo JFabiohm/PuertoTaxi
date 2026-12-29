@@ -652,7 +652,7 @@ function formatDate(value) {
   if (!value) return '—'
   const date = new Date(value)
   if (Number.isNaN(date.getTime())) return '—'
-  return date.toLocaleString('es-CR', { dateStyle: 'short', timeStyle: 'short' })
+  return date.toLocaleString('es-CR', { dateStyle: 'short', timeStyle: 'short', timeZone: 'America/Costa_Rica' })
 }
 
 function Stat({ label, value }) {

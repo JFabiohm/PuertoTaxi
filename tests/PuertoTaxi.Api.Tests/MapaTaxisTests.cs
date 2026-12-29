@@ -90,6 +90,18 @@ public class MapaTaxisTests(ApiFactory factory) : IntegrationTestBase(factory)
     }
 
     [Fact]
+    public async Task Fechas_del_viaje_se_serializan_en_UTC_con_sufijo_Z()
+    {
+        var (passenger, _) = await NewPassengerAsync();
+        var trip = await NewTripAsync(passenger);
+
+        var json = await (await passenger.GetAsync($"/api/trips/{trip.Id}")).Content.ReadAsStringAsync();
+        var match = System.Text.RegularExpressions.Regex.Match(json, "\"createdAtUtc\":\"([^\"]+)\"");
+        Assert.True(match.Success);
+        Assert.EndsWith("Z", match.Groups[1].Value);
+    }
+
+    [Fact]
     public async Task Posicion_del_chofer_se_oculta_al_completar_el_viaje()
     {
         var (passenger, _) = await NewPassengerAsync();
